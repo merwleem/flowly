@@ -1,0 +1,162 @@
+name: flowly 2.15.1 USB
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cable151.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signed:
+    if: github.repository == 'merwleem/flowly' && github.actor == 'merwleem'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      rev: ${{ steps.apply.outputs.rev }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: apply
+        run: |
+          if [ -f cable151.patch ]; then
+            echo '8de4a8561fbedd4fb669d86559362631361aa17941d1fda4e7aba610e093a0dc  cable151.patch' | sha256sum -c -
+            git apply --index --whitespace=nowarn cable151.patch
+            git rm cable151.patch
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Встроить ADB в Windows и скрывать подсказку после включения отладки на Android' -m 'Co-authored-by: Codex <codex@openai.com>'
+            git push origin HEAD:main
+          fi
+          echo "rev=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/merwleem/flowly/releases --jq '.[]|select(.draft and (.name|startswith("flowly 2.15.1 ")))|[.tag_name,.id,.assets[].name]'
+          asset=$(gh api repos/merwleem/flowly/releases --jq '.[]|select(.draft and (.name|startswith("flowly 2.15.1 ")))|.assets[]|select(.name=="flowly-2.15.1-stable.apk")|.id')
+          [[ "$asset" =~ ^[0-9]+$ ]]
+          gh api -H 'Accept: application/octet-stream' "repos/merwleem/flowly/releases/assets/$asset" > flowly-2.15.1-stable.apk
+          echo '7251064bb2985146dfd3aa18ebd458db006afe451e3411ec388a56249cfd4159  flowly-2.15.1-stable.apk' | sha256sum -c -
+      - uses: actions/upload-artifact@v6
+        with:
+          name: signed-apk
+          path: flowly-2.15.1-stable.apk
+          retention-days: 1
+  windows:
+    needs: signed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.signed.outputs.rev }}
+          persist-credentials: false
+      - run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"; export PATH="$JAVA_HOME/bin:$PATH"
+          sudo apt-get -qq update
+          sudo apt-get install -y -qq nsis imagemagick gcc-mingw-w64-x86-64 mingw-w64-common
+          bash flowly-windows/build.sh
+          javac -encoding UTF-8 -cp 'win/dist/*' -d win/dist flowly-windows/tests/{ServerCheck,TabletCheck,AdbCheck,ReleaseCheck}.java flowly-android/src/flowly/{Link,Touch,UsbPort,ScreenFit,Release,Near}.java flowly-android/tests/{FormatCheck,ReleaseCheck}.java
+          java -cp 'win/dist:win/dist/*' ru.merwleem.flowly.FormatCheck
+          java -cp 'win/dist:win/dist/*' ru.merwleem.flowly.ReleaseCheck
+          java -cp 'win/dist:win/dist/*' ru.pereliv.flow.ReleaseCheck
+          sha256sum flowly-2.15.1-Windows-x64-Setup.exe
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-setup
+          path: flowly-2.15.1-Windows-x64-Setup.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: cable-check
+          retention-days: 1
+          path: |
+            win/dist/ru
+            win/dist/*.jar
+  embedded:
+    runs-on: windows-2025
+    needs: windows
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-setup
+      - uses: actions/download-artifact@v7
+        with:
+          name: cable-check
+          path: test
+      - name: Verify ADB files in the installer and automatic discovery
+        run: |
+          7z x flowly-2.15.1-Windows-x64-Setup.exe -oextracted -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $adb = @(Get-ChildItem extracted -Recurse -Filter adb.exe)
+          if ($adb.Count -ne 1) { throw 'ADB missing' }
+          $bin = $adb[0].Directory.FullName
+          $files=@{'adb.exe'='e4f94201ee68abe9ef6cba50643595e14908fcf2e7c1a58090f4d7966e282b8b';'AdbWinApi.dll'='fd16a11a27ffc2961337b5730e5b45c0fdb9e31b62f937e4a6290d4ef2bdb99d';'AdbWinUsbApi.dll'='df555c8bf6208029d61de89623220d924e70e777ddd392dc5e5c97f6df10e9a3'}
+          foreach ($entry in $files.GetEnumerator()) {
+            if ((Get-FileHash (Join-Path $bin $entry.Key)).Hash -ne $entry.Value) { throw 'Unexpected component' }
+          }
+          Copy-Item $bin test/adb -Recurse
+          & "$env:JAVA_HOME_21_X64/bin/java.exe" -cp 'test;test/*' ru.pereliv.flow.AdbCheck -1
+          exit $LASTEXITCODE
+  android:
+    needs: signed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.signed.outputs.rev }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51997889070
+          name: monitor-runtime
+          path: win/dist
+      - uses: actions/download-artifact@v7
+        with:
+          name: signed-apk
+      - run: |
+          "$JAVA_HOME_21_X64/bin/javac" -encoding UTF-8 -cp 'win/dist/*' -d win/dist flowly-windows/src/flowly/UsbBridge.java flowly-windows/tests/AdbCheck.java
+          command -v setfacl || sudo apt-get -y install acl
+          sudo setfacl -m u:$USER:rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: false
+          script: |
+            adb install -g flowly-2.15.1-stable.apk
+            adb shell wm size 1920x1200
+            adb shell wm density 180
+            LOCALAPPDATA=/tmp JAVA_HOME=$JAVA_HOME_21_X64 PATH=$JAVA_HOME_21_X64/bin:$PATH python3 flowly-android/tests/usb.py || (adb logcat -d -t 200 -s AndroidRuntime:E Pereliv:W && exit 1)
+  publish:
+    needs: [signed, windows, embedded, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.signed.outputs.rev }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-setup
+      - uses: actions/download-artifact@v7
+        with:
+          name: signed-apk
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          REV=${{ needs.signed.outputs.rev }}
+          id=$(gh api repos/merwleem/flowly/releases --jq '.[]|select(.draft and (.name|startswith("flowly 2.15.1 ")))|.id')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo '7251064bb2985146dfd3aa18ebd458db006afe451e3411ec388a56249cfd4159  flowly-2.15.1-stable.apk' | sha256sum -c -
+          python3 tools/update-index.py flowly-2.15.1-stable.apk flowly-2.15.1-Windows-x64-Setup.exe
+          for file in flowly-2.15.1-Windows-x64-Setup.exe flowly-updates.json; do
+            gh api --method POST -H 'Content-Type: application/octet-stream' "https://uploads.github.com/repos/merwleem/flowly/releases/$id/assets?name=$file" --input "$file" --jq .name
+          done
+          gh api -X PATCH "repos/merwleem/flowly/releases/$id" -f tag_name=v2.15.1 -f target_commitish="$REV" -F draft=false -f make_latest=true --jq .html_url

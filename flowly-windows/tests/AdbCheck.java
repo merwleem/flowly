@@ -10,10 +10,26 @@ import javax.imageio.ImageIO;
 public class AdbCheck {
     public static void main(String[] args)throws Exception{
         int wanted=Integer.parseInt(args[0]);
+        if(wanted==-1){
+            Path exe=UsbBridge.bundled();
+            if(exe==null||!exe.equals(UsbBridge.find("missing")))throw new AssertionError("Missing embedded ADB");
+            String version=UsbBridge.run(exe,"version");
+            System.out.println("Embedded ADB started: "+version);return;
+        }
+        String code=System.getenv("FLOWLY_PIN");
+        if(code==null){
+            code=UsbBridge.probe(Path.of(args[1]),"-e");
+            if(wanted==0){
+                if(!code.isEmpty())throw new AssertionError("Ticket issued before Connect");
+                System.out.println("Android detected ADB without granting a session");return;
+            }
+            if(code.isEmpty())throw new AssertionError("Missing cable ticket");
+            System.out.println("Received one-time USB ticket");
+        }else System.out.println("Checking manual fallback");
         var peer=UsbBridge.forward(Path.of(args[1]),"-e");
         boolean host=peer.host();
         if(host!=(wanted!=1))throw new AssertionError("Unexpected USB role");
-        try(var socket=peer.socket();var link=new Link(socket,host?Net.identity():null,System.getenv("FLOWLY_PIN"))){
+        try(var socket=peer.socket();var link=new Link(socket,host?Net.identity():null,code)){
             link.names("\u200bWindowsTest");
             link.screenKey(host,"33333333333333333333333333333333",Map.of(),"");
             link.tls.setSoTimeout(15000);

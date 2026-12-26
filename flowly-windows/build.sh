@@ -24,7 +24,14 @@ for lib in jna jna-platform; do get_dependency "$maven/net/java/dev/jna/$lib/5.1
 get_dependency https://cdn.azul.com/zulu/bin/zulu21.54.201-ca-jre21.0.13.1-win_x64.zip jre.zip
 get_dependency https://files.pythonhosted.org/packages/d9/07/73b19acba7237928a8199c5526d9370b842bf51db457c4cbe835d7d2b9cd/imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl ff.whl
 get_dependency https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip vdd.zip
+adbRelease=https://github.com/meator/android-tools-static/releases/download/36.0.1
+get_dependency "$adbRelease/android-tools-static-36.0.1-windows-nativelayout-x86_64.zip" adb.zip
+get_dependency "$adbRelease/android-tools-static-36.0.1-windows-x86_64-SBOM.json" adb-sbom.json
 sha256sum -c flowly-windows/checksums.txt
+mkdir -p win/dist/{adb,legal}
+unzip -joq win/adb.zip '*/adb.exe' '*/AdbWinApi.dll' '*/AdbWinUsbApi.dll' -d win/dist/adb
+cp win/adb-sbom.json win/dist/legal/
+cp flowly-windows/adb-notices.txt win/dist/legal/
 bash flowly-windows/driver/package.sh
 if [ ! -d win/dist/runtime ]; then
  unzip -q win/jre.zip -d win

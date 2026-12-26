@@ -38,7 +38,7 @@ public class ServerCheck {
   if(GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices().length!=1)throw new AssertionError("Not primary only");
   InetAddress local=Net.adapters().stream().map(InterfaceAddress::getAddress).findFirst().orElseThrow();
   SwingUtilities.invokeAndWait(()->{
-   App.pref.putBoolean("updates",false);App.pref.putBoolean("motion",true);App.pref.put("vddOutput","obsolete-device");App.pref.put("bunnyTour","2.15");App.pref.putBoolean("near",false);
+   App.pref.putBoolean("updates",false);App.pref.putBoolean("motion",true);App.pref.put("vddOutput","obsolete-device");App.pref.put("bunnyTour","2.15.1");App.pref.putBoolean("near",false);
    App.appearance();app=new App();app.audio.setSelected(false);
    f=new Flow(app,true,false,null,"","",null,null,null);app.begin(f);
    new javax.swing.Timer(160,e->{

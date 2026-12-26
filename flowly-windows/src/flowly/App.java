@@ -232,7 +232,30 @@ public final class App extends JFrame {
             if(pref.getBoolean("updates",true)&&job==null&&System.currentTimeMillis()>=nextUpdate)update(false);
         }).start();
     }
-    int medium,role,usbEpoch;
+    int medium,role;
+    volatile int usbEpoch;
+    final javax.swing.Timer cableTimer=new javax.swing.Timer(1700,e->scanCable());
+    boolean scanning;
+    boolean manualCable;
+    void scanCable(){
+        if(job!=null||medium!=2||tab!=0||usbBusy||manualCable||scanning||!isShowing())return;
+        Path path=UsbBridge.find(pref.get("adb",""));
+        if(path==null)return;
+        int epoch=usbEpoch;scanning=true;
+        work(()->{
+            String message="Android подключён. Выберите действие в flowly на Android.";
+            String ticket="";
+            try{ticket=UsbBridge.probe(path,"-d");}
+            catch(Exception e){message=e.getMessage();}
+            final String result=ticket,info=message;
+            SwingUtilities.invokeLater(()->{
+                scanning=false;
+                if(epoch!=usbEpoch||job!=null||manualCable||usbBusy)return;
+                if(result.isEmpty())status.setText(info);
+                else connectCable(path,result);
+            });
+        });
+    }
     final JTextField usbCode=new JTextField();
     boolean usbBusy;
     void step(int next,int action){
@@ -254,7 +277,10 @@ public final class App extends JFrame {
         if(!code.matches("[0-9]{6}")){status.setText("Введите шесть цифр с Android");return;}
         Path path=UsbBridge.find(pref.get("adb",""));
         if(path==null){status.setText("Укажите adb.exe из Platform-Tools или scrcpy");return;}
-        int epoch=usbEpoch;usbBusy=true;status.setText("Подтвердите отладку по USB на Android…");
+        connectCable(path,code);
+    }
+    void connectCable(Path path,String code){
+        int epoch=usbEpoch;usbBusy=true;status.setText("Подключаем Android по USB…");
         work(()->{
             try{
                 var peer=UsbBridge.open(path);
@@ -286,20 +312,28 @@ public final class App extends JFrame {
             add(a,label("На Android откройте «Для разработчиков».",14,FAINT),12);
             add(a,label("Раздел скрыт? Нажмите 7 раз на номер сборки.",14,FAINT),5);
             add(b,label("Подключите Android",23,INK),2);
-            add(b,label("Включите отладку по USB и откройте flowly.",14,FAINT),10);
+            add(b,label("Соедините устройства кабелем для передачи данных.",14,FAINT),10);
             add(b,label("Выберите действие на телефоне или планшете.",14,FAINT),4);
             var exe=UsbBridge.find(pref.get("adb",""));
-            var pick=button(exe==null?"Выбрать adb.exe":"ADB найден  ·  Изменить",SOFT,INK,this::browseAdb);
-            pick.setToolTipText(exe==null?"Подойдёт adb.exe из папки scrcpy":exe.toString());add(b,pick,14);
-            if(exe==null)add(b,button("Скачать Platform-Tools",SOFT,INK,()->{
-                try{Desktop.getDesktop().browse(URI.create("https://developer.android.com/tools/releases/platform-tools"));}
-                catch(Exception e){status.setText("developer.android.com/tools/releases/platform-tools");}
-            }),6);
-            add(b,label("Код с Android",16,INK),16);
-            usbCode.setFont(font(24,true));usbCode.setMargin(new Insets(10,14,10,14));
-            usbCode.setForeground(pin.getForeground());usbCode.setBackground(pin.getBackground());usbCode.setCaretColor(INK);
-            add(b,usbCode,7);add(b,button("Подключиться по USB",PURPLE,onPrimary,this::usbConnect),12);
-            add(b,label("Подтвердите отладку только для своего ПК.",14,FAINT),8);
+            if(exe==null){
+                add(b,label("ADB не найден. Переустановите flowly.",15,FAINT),16);
+                add(b,button("Выбрать adb.exe",SOFT,INK,this::browseAdb),10);
+            }else if(!manualCable){
+                add(b,label("ADB готов",18,PURPLE),20);
+                add(b,label("Нажмите «Подключиться по USB» на Android.",14,FAINT),8);
+                add(b,label("Соединение установится автоматически.",14,FAINT),4);
+                add(b,button("Ввести код вручную",SOFT,INK,()->{manualCable=true;home(0);}),20);
+                status.setText("Ищем Android по USB…");
+                cableTimer.setInitialDelay(180);cableTimer.start();
+            }else{
+                add(b,label("Код с Android",16,INK),16);
+                usbCode.setFont(font(24,true));usbCode.setMargin(new Insets(10,14,10,14));
+                usbCode.setForeground(pin.getForeground());usbCode.setBackground(pin.getBackground());usbCode.setCaretColor(INK);
+                add(b,usbCode,7);add(b,button("Подключиться по USB",PURPLE,onPrimary,this::usbConnect),12);
+                add(b,button("Подключаться автоматически",SOFT,INK,()->{manualCable=false;home(0);}),8);
+                status.setText("Введите код, показанный в flowly на Android.");
+            }
+            add(b,label("Подтвердите отладку только для своего ПК.",14,FAINT),12);
         }else if(role==0){
             add(b,button("Запросить экран",PURPLE,onPrimary,()->step(1,1)),18);
             add(b,button("Показать свой экран",SOFT,INK,()->step(1,2)),10);
@@ -319,6 +353,7 @@ public final class App extends JFrame {
         }
     }
     void home(int page){
+        cableTimer.stop();if(medium!=2||page!=0)manualCable=false;
         usbEpoch++;usbBusy=false;usbCode.setText("");
         ((MotionPane)body).enter(page>=tab?1:-1);nearList=null;tab=page;if((medium==2&&page==0)||near==null)discover();body.removeAll();pin.setText("");
         JPanel top=new JPanel(new BorderLayout());top.setOpaque(false);pad(top,14,24);
@@ -367,11 +402,12 @@ public final class App extends JFrame {
     }
     void begin(Flow f){
         if(job!=null)return;
+        cableTimer.stop();usbEpoch++;
         ((MotionPane)body).enter(1);job=f;status.setText("Соединяемся…");body.removeAll();
         JPanel panel=card(SOFT);
         add(panel,label(f.files?"Передача файла":f.host?"Показ рабочего стола":"Просмотр экрана",30,INK),8);
         if(f.files){Artwork flight=new Artwork(true);flight.setPreferredSize(new Dimension(300,106));add(panel,flight,6);}
-        if(f.wired)add(panel,label("USB  ·  Проверяем код…",20,INK),18);else if(f.host&&f.code.length()==32)add(panel,label("Ждём ответ от "+f.ip,19,INK),24);else if(f.host&&f.trusted==null){
+        if(f.wired)add(panel,label("USB  ·  Устанавливаем соединение…",20,INK),18);else if(f.host&&f.code.length()==32)add(panel,label("Ждём ответ от "+f.ip,19,INK),24);else if(f.host&&f.trusted==null){
             add(panel,label(f.code.substring(0,3)+" "+f.code.substring(3),58,INK),34);
             add(panel,label("Введите этот код на втором устройстве",17,INK),8);
             add(panel,label("IP компьютера   "+ips(),15,FAINT),14);
@@ -668,7 +704,7 @@ public final class App extends JFrame {
             log.setEditable(false);log.setFont(font(15,false));log.setCaretPosition(0);
             if(JOptionPane.showOptionDialog(this,new GlidePane(log),"История трансляций",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Закрыть","Очистить"},null)==1)pref.remove("recent");
         }),8);
-        add(b,label("Обновления · 2.15",20,INK),17);
+        add(b,label("Обновления · 2.15.1",20,INK),17);
         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
         add(b,label("О программе",20,INK),18);

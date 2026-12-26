@@ -15,12 +15,14 @@ final class About {
         JDialog dialog=new JDialog(app,"О программе",true);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         JPanel box=App.card(App.surface);dialog.setContentPane(box);
-        App.add(box,App.label("flowly 2.15  ·  Windows x64",25,App.INK),0);
+        App.add(box,App.label("flowly 2.15.1  ·  Windows x64",25,App.INK),0);
         App.add(box,App.label("Разработчик — merwleem",15,App.FAINT),6);
         LinkedHashMap<String,String> pages=new LinkedHashMap<>();
         pages.put("Обзор и исходники","legal/components.txt");
         pages.put("Сертификаты драйвера и подписи","legal/driver-certificates.txt");
         pages.put("Virtual Display Driver · MIT","legal/VDD-LICENSE.txt");
+        pages.put("Android Debug Bridge · USB","legal/adb-notices.txt");
+        pages.put("Состав сборки ADB","legal/adb-sbom.json");
         pages.put("Bouncy Castle","BouncyCastle-LICENSE.txt");
         pages.put("FlatLaf и JNA · Apache 2.0","Apache-2.0");
         pages.put("JNA · LGPL 2.1","LGPL-2.1");

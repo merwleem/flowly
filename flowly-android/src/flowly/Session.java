@@ -92,7 +92,20 @@ final class Session {
         reverse=!host;trusted=key;peer=Trusted.name(app,key);nonce=Trusted.challenge(reverse);start();
     }
     boolean nearby(){return trusted.isEmpty()&&pin.length()==32&&!manual.isEmpty();}
-    private String password()throws Exception{
+    // A one-use USB ticket is separate from the manual PIN. Never persist it in trusted devices.
+    private String usbTicket;
+    private long ticketExpires;
+    synchronized String offerTicket(){
+        if(!wired||closed||phase!=Phase.OFFER||active!=this)return "";
+        usbTicket=java.util.UUID.randomUUID().toString();
+        ticketExpires=SystemClock.elapsedRealtime()+8000;
+        return usbTicket;
+    }
+    private synchronized String password()throws Exception{
+        if(wired&&usbTicket!=null){
+            String key=usbTicket;usbTicket=null;
+            if(SystemClock.elapsedRealtime()<ticketExpires)return key;
+        }
         return trusted.isEmpty()?pin:Trusted.password(trusted,nonce);
     }
     String peerAddress="",route="";

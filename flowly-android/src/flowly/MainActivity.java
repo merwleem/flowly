@@ -84,7 +84,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);if(focus)unlockViewer();
     }
-    @Override protected void onPause(){resumed=false;super.onPause();}
+    @Override protected void onPause(){resumed=false;stopCable();super.onPause();}
 
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){
@@ -152,7 +152,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(page==SETTINGS||(Session.active!=null&&Session.active.phase==ASK))redraw();
     }
     @Override protected void onResume(){
-        super.onResume();resumed=true;
+        super.onResume();resumed=true;syncCable();
         if(Standby.running==null&&Trusted.store(this).getBoolean("listen",true)&&!Trusted.keys(this).isEmpty()
             &&(Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)
             &&ViewerService.blocked(this)==null)startWaiting();
@@ -175,7 +175,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(watch!=null&&Session.active!=null&&Session.active.phase==WATCH)controlBar(Session.active);
     }
     @Override public void onDestroy(){
-        if(tour!=null)tour.dismiss();stopDrop();handler.removeCallbacksAndMessages(null);
+        stopCable();if(tour!=null)tour.dismiss();stopDrop();handler.removeCallbacksAndMessages(null);
         if(Session.ui==this){
             Session.ui=null;
             Session s=Session.active;
@@ -1024,8 +1024,78 @@ public final class MainActivity extends Activity implements Session.Ui {
     private static final String[] SIZING={"Вместить","Заполнить","Растянуть"};
     int medium,action;
     private void step(int transport,int choice){
+        if(transport!=2){usbSeen=0;usbReady=false;}
         medium=transport;action=choice;if(medium==2)stopDiscovery();else if(near==null)discover();manual=false;address="";digits="";
         lastScreen=-1;redraw();
+    }
+    private CableStatus cableStatus;
+    private boolean usbReady;
+    private long usbSeen;
+    private View usbPrompt;
+    private TextView usbHint;
+    private final Runnable usbPoll=new Runnable(){
+        public void run(){
+            if(!onCable())return;
+            boolean ready=CableStatus.debugging(MainActivity.this)||
+                (usbSeen!=0&&SystemClock.elapsedRealtime()-usbSeen<5000);
+            showUsbState(ready);
+            handler.postDelayed(this,900);
+        }
+    };
+    private boolean onCable(){
+        Session s=Session.active;
+        return resumed&&page==HOME&&medium==2&&(s==null||(s.wired&&(s.phase==OFFER||s.phase==START||s.phase==SEARCH)&&!s.closed));
+    }
+    private void stopCable(){
+        handler.removeCallbacks(usbPoll);
+        if(cableStatus!=null){cableStatus.close();cableStatus=null;}
+    }
+    private void syncCable(){
+        if(!onCable()){stopCable();return;}
+        if(cableStatus==null)try{
+            cableStatus=new CableStatus(()->{
+                usbSeen=SystemClock.elapsedRealtime();
+                if(onCable())showUsbState(true);
+            });
+        }catch(java.io.IOException|SecurityException ignored){} // the manual PIN stays available
+        handler.removeCallbacks(usbPoll);handler.post(usbPoll);
+    }
+    private void showUsbState(boolean ready){
+        if(usbReady==ready)return;
+        usbReady=ready;
+        if(!ready||usbPrompt==null||!usbPrompt.isAttachedToWindow()||!motion()){
+            if(page==HOME&&medium==2&&Session.active==null)redraw();
+            return;
+        }
+        if(usbHint!=null)usbHint.setText("Отладка по USB включена");
+        final View guide=usbPrompt;
+        final int height=guide.getHeight();
+        if(height<=0){redraw();return;}
+        android.animation.ValueAnimator anim=android.animation.ValueAnimator.ofFloat(0,1);
+        anim.setInterpolator(new AccelerateDecelerateInterpolator());
+        anim.setDuration(1100);
+        // API 26–30: downsample this illustration only, then scale it back with filtering.
+        ImageView frost=new ImageView(this);
+        if(Build.VERSION.SDK_INT<31&&guide instanceof FrameLayout&&guide.getWidth()>0){
+            Bitmap sample=Bitmap.createBitmap(Math.max(1,guide.getWidth()/13),Math.max(1,height/13),Bitmap.Config.ARGB_8888);
+            Canvas c=new Canvas(sample);c.scale(sample.getWidth()/(float)guide.getWidth(),sample.getHeight()/(float)height);
+            guide.draw(c);frost.setImageBitmap(sample);frost.setScaleType(ImageView.ScaleType.FIT_XY);
+            frost.setAlpha(0f);((FrameLayout)guide).addView(frost,new FrameLayout.LayoutParams(MATCH,MATCH));
+        }
+        anim.addUpdateListener(v->{
+            if(guide!=usbPrompt||!guide.isAttachedToWindow()||!usbReady){v.cancel();return;}
+            float k=(float)v.getAnimatedValue();
+            if(Build.VERSION.SDK_INT>=31&&k>0)
+                guide.setRenderEffect(RenderEffect.createBlurEffect(1+dp*16*k,1+dp*16*k,Shader.TileMode.CLAMP));
+            else frost.setAlpha(Math.min(1,2*k));
+            guide.setAlpha(1-Math.min(1,k*1.35f));guide.setTranslationY(-d(14)*k);
+            if(k>.48f){
+                ViewGroup.LayoutParams lp=guide.getLayoutParams();
+                lp.height=Math.max(0,Math.round(height*(1-k)/.52f));guide.setLayoutParams(lp);
+            }
+            if(k>=1){guide.setVisibility(View.GONE);usbPrompt=null;if(Session.active==null&&onCable())redraw();}
+        });
+        anim.start();
     }
     private void openUsb(){
         try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));}
@@ -1041,8 +1111,12 @@ public final class MainActivity extends Activity implements Session.Ui {
     private void landing(){
         scaffold(medium==0,true);nearbyList=null;
         if(medium==2&&action==0){
-            left.addView(new UsbGuide(this,motion(),tonal,bg,ink,muted,primary,onPrimary,accent),
-                    lp(MATCH,d(wide?188:148)));
+            if(!usbReady){
+                FrameLayout box=new FrameLayout(this);
+                box.addView(new UsbGuide(this,motion(),tonal,bg,ink,muted,primary,onPrimary,accent),
+                        new FrameLayout.LayoutParams(MATCH,d(wide?188:148)));
+                left.addView(box,lp(MATCH,d(wide?188:148)));usbPrompt=box;
+            }
         }else if(medium==0||wide&&medium!=2)hero();
         String[] questions={"Как подключиться?","Что хотите сделать?","Запросить экран","Показать свой экран","Второй монитор"};
         add(left,text(questions[medium==0?0:action+1],wide?39:31,ink,800),18);
@@ -1052,16 +1126,17 @@ public final class MainActivity extends Activity implements Session.Ui {
             add(right,text("Wi-Fi или USB-кабель с передачей данных",15,muted,450),14);
             return;
         }
-        add(left,text(medium==2?"Включите отладку по USB на Android":"Wi-Fi  ·  Беспроводное",16,primary,600),8);
+        usbHint=text(medium==2?(usbReady?"Отладка по USB включена":"Включите отладку по USB на Android"):"Wi-Fi  ·  Беспроводное",16,primary,600);
+        add(left,usbHint,8);
         if(action==0){
-            if(medium==2)add(left,button("Настройки разработчика",Art.SETTINGS,soft,ink,this::openUsb),9);
+            if(medium==2&&!usbReady)add(left,button("Настройки разработчика",Art.SETTINGS,soft,ink,this::openUsb),9);
             add(right,button("Запросить экран",Art.SCREEN,primary,onPrimary,()->step(medium,REQUEST_SCREEN)),22);
             add(right,button("Показать свой экран",Art.CAST,tonal,onTonal,()->step(medium,SHOW_SCREEN)),9);
             add(right,button("Второй монитор",Art.PC,soft,ink,()->step(medium,SECOND)),9);
             add(right,text("Для второго монитора нужен ПК с Windows и драйвером flowly.",14,muted,450),12);
             return;
         }
-        if(medium==2){
+        if(medium==2&&!usbReady){
             add(left,note(Art.LINK,"Соедините Android и ПК кабелем для передачи данных. Включите отладку по USB и подтвердите доступ только для своего ПК.",onTonal,tonal),16);
             add(left,button("Настройки разработчика",Art.SETTINGS,soft,ink,this::openUsb),7);
             add(left,text("Если раздел скрыт, нажмите 7 раз на номер сборки в сведениях об устройстве.",14,muted,450),8);
@@ -1078,7 +1153,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }
         if(medium==2){
             add(right,button("Подключиться по USB",Art.LINK,primary,onPrimary,this::usbStart),18);
-            add(right,text("На ПК выберите «Кабель» и введите код с этого устройства. Wi-Fi не нужен.",15,muted,450),12);
+            add(right,text("На ПК выберите «Кабель». Подключение начнётся автоматически.",15,muted,450),12);
             return;
         }
         nearPanel(right);
@@ -1607,7 +1682,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.15",14,muted,450),24);
+        add(right,center("flowly  ·  2.15.1",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1655,7 +1730,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
     }
     private void about(){
-        sheet("О программе","flowly 2.15  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.15.1  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -1802,7 +1877,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             title(s.joined?"Подключено":"Приглашаем «"+s.peer+"»",s.joined?"Откройте «flowly» на принимающем устройстве.":"На втором устройстве должно быть включено ожидание в одной сети Wi-Fi.",Art.CAST);
             add(right,button("Отмена",Art.CLOSE,soft,ink,this::home),16);return;
         }
-        if(s.wired)title("Код USB","На ПК откройте flowly → Кабель. Введите код и подтвердите отладку на Android.",Art.LINK);
+        if(s.wired)title("Код USB","На ПК откройте flowly → Кабель. Если подключение не началось автоматически, введите этот код на ПК.",Art.LINK);
         else title("Код подключения","На втором устройстве выберите «Ввести код» и введите этот код.",Art.CAST);
         LinearLayout card=column();pad(card,14,22);card.setBackground(round(tonal,34));
         TextView code=center(s.pin.substring(0,3)+" "+s.pin.substring(3),54,onTonal,700);
@@ -2635,6 +2710,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         entering=screen!=lastScreen;
         int savedScroll=entering||pageScroll==null?0:pageScroll.getScrollY();
         lastScreen=screen;pageScroll=null;
+        usbPrompt=null;usbHint=null;syncCable();
         root.removeAllViews();
         pin=null;ip=null;clock=null;resolution=null;watch=null;display=null;still=null;pictureStatus=null;controls=null;topWatch=null;navigation=null;floating=null;soundControl=null;
         colors();systemBars(watching);inset();

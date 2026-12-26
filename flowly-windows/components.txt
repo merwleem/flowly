@@ -1,4 +1,4 @@
-flowly 2.15 • merwleem
+flowly 2.15.1 • merwleem
 https://github.com/merwleem/flowly
 Сторонние компоненты сохраняют лицензии своих авторов. В меню доступны тексты лицензий. Документы для отдельных модулей Java находятся в папке runtime/legal.
 
@@ -27,3 +27,7 @@ NSIS • Nullsoft и участники проекта NSIS
 https://nsis.sourceforge.io/License
 MinGW-w64 • проект MinGW-w64
 https://www.mingw-w64.org/
+
+Android Debug Bridge 36.0.1 x64 • Android Open Source Project, сборка meator/android-tools-static
+https://github.com/meator/android-tools-static/releases/tag/36.0.1
+Список компонентов и ссылки на исходники см. adb-sbom.json и adb-notices.txt.

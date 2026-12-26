@@ -19,7 +19,9 @@ for mode,label in [(2,'Запросить экран'),(3,'Второй мони
     adb('shell','am','force-stop',package)
     adb('shell','am','start','-W','-n',package+'/ru.merwleem.flowly.MainActivity')
     time.sleep(2.5)
-    tap('Проводное');tap(label);tap('Подключиться по USB')
+    tap('Кабель')
+    assert any('включите отладку по usb' in node.get('content-desc','').lower() for node in ui().iter('node')), 'USB guide missing'
+    tap(label);tap('Подключиться по USB')
     pin=next(x.get('text').replace(' ','') for x in ui().iter('node') if re.fullmatch(r'[0-9]{3} ?[0-9]{3}',x.get('text','')))
     sp.run(['java','-cp','win/dist/*:win/dist','ru.pereliv.flow.AdbCheck',str(mode),shutil.which('adb')],env=dict(os.environ,FLOWLY_PIN=pin),timeout=45,check=True)
     assert 'tcp:42782' not in adb('forward','--list')

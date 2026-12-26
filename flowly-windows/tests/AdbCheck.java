@@ -31,15 +31,23 @@ public class AdbCheck {
             var im=new BufferedImage(640,height,BufferedImage.TYPE_INT_RGB);
             var g=im.createGraphics();g.setColor(java.awt.Color.MAGENTA);g.fillRect(0,0,640,height);g.dispose();
             var bytes=new ByteArrayOutputStream();ImageIO.write(im,"jpg",bytes);
-            for(int i=0;i<60;i++){
-                link.still(bytes.toByteArray());
-                Thread.sleep(100);
-                while(link.in.available()>0){
+            // TLS available() only reports already decrypted bytes. Read the actual feedback stream.
+            byte[] jpg=bytes.toByteArray();
+            Thread frames=new Thread(()->{
+                try{
+                    for(int i=0;i<100;i++){link.still(jpg);Thread.sleep(100);}
+                }catch(IOException|InterruptedException ignored){}
+            });
+            frames.setDaemon(true);frames.start();
+            long until=System.nanoTime()+12000000000L;
+            try{
+                while(System.nanoTime()<until){
                     int t=link.in.readUnsignedByte();
                     if(t==Link.PAINTED){System.out.println("Android painted the USB frame");return;}
                     if(t==Link.PING)link.signal(Link.PING);
+                    else System.out.println("Android feedback "+t);
                 }
-            }
+            }finally{frames.interrupt();}
             throw new AssertionError("No visible frame");
         }
     }

@@ -1040,17 +1040,21 @@ public final class MainActivity extends Activity implements Session.Ui {
     }
     private void landing(){
         scaffold(medium==0,true);nearbyList=null;
-        if(medium==0||wide)hero();
+        if(medium==2&&action==0){
+            left.addView(new UsbGuide(this,motion(),tonal,bg,ink,muted,primary,onPrimary,accent),
+                    lp(MATCH,d(wide?188:148)));
+        }else if(medium==0||wide&&medium!=2)hero();
         String[] questions={"Как подключиться?","Что хотите сделать?","Запросить экран","Показать свой экран","Второй монитор"};
         add(left,text(questions[medium==0?0:action+1],wide?39:31,ink,800),18);
         if(medium==0){
             add(right,button("Беспроводное",Art.WIFI,primary,onPrimary,()->step(1,0)),22);
-            add(right,button("Проводное",Art.LINK,tonal,onTonal,()->step(2,0)),10);
+            add(right,button("Кабель",Art.LINK,tonal,onTonal,()->step(2,0)),10);
             add(right,text("Wi-Fi или USB-кабель с передачей данных",15,muted,450),14);
             return;
         }
-        add(left,text(medium==2?"USB  ·  Проводное":"Wi-Fi  ·  Беспроводное",16,primary,600),8);
+        add(left,text(medium==2?"Включите отладку по USB на Android":"Wi-Fi  ·  Беспроводное",16,primary,600),8);
         if(action==0){
+            if(medium==2)add(left,button("Настройки разработчика",Art.SETTINGS,soft,ink,this::openUsb),9);
             add(right,button("Запросить экран",Art.SCREEN,primary,onPrimary,()->step(medium,REQUEST_SCREEN)),22);
             add(right,button("Показать свой экран",Art.CAST,tonal,onTonal,()->step(medium,SHOW_SCREEN)),9);
             add(right,button("Второй монитор",Art.PC,soft,ink,()->step(medium,SECOND)),9);
@@ -1074,7 +1078,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }
         if(medium==2){
             add(right,button("Подключиться по USB",Art.LINK,primary,onPrimary,this::usbStart),18);
-            add(right,text("На ПК выберите «Проводное» и введите код с этого устройства. Wi-Fi не нужен.",15,muted,450),12);
+            add(right,text("На ПК выберите «Кабель» и введите код с этого устройства. Wi-Fi не нужен.",15,muted,450),12);
             return;
         }
         nearPanel(right);
@@ -1798,7 +1802,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             title(s.joined?"Подключено":"Приглашаем «"+s.peer+"»",s.joined?"Откройте «flowly» на принимающем устройстве.":"На втором устройстве должно быть включено ожидание в одной сети Wi-Fi.",Art.CAST);
             add(right,button("Отмена",Art.CLOSE,soft,ink,this::home),16);return;
         }
-        if(s.wired)title("Код USB","На ПК откройте flowly → Проводное. Введите код и подтвердите отладку на Android.",Art.LINK);
+        if(s.wired)title("Код USB","На ПК откройте flowly → Кабель. Введите код и подтвердите отладку на Android.",Art.LINK);
         else title("Код подключения","На втором устройстве выберите «Ввести код» и введите этот код.",Art.CAST);
         LinearLayout card=column();pad(card,14,22);card.setBackground(round(tonal,34));
         TextView code=center(s.pin.substring(0,3)+" "+s.pin.substring(3),54,onTonal,700);
@@ -1978,7 +1982,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         scaffold(false,false);
         String h="Готовим код",sub="Оставьте приложение открытым.";
         if(s.phase==SEARCH){h="Ищем устройство";sub="Оба устройства должны быть в одной сети Wi-Fi.";}
-        if(s.wired&&(s.phase==SEARCH||s.phase==START)){h="Готовим USB";sub="Откройте «Проводное» в flowly на компьютере.";}
+        if(s.wired&&(s.phase==SEARCH||s.phase==START)){h="Готовим USB";sub="Откройте «Кабель» в flowly на компьютере.";}
         if(s.phase==CHECK){h="Проверяем код";sub="Устанавливаем защищённое соединение.";}
         if(s.phase==PENDING){h="Ждём разрешения";sub="Подтвердите показ на устройстве «"+s.peer+"» и разрешите захват экрана в Android.";}
         if(s.nearby()&&(s.phase==START||s.phase==CHECK||s.phase==SEARCH)){

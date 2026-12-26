@@ -273,16 +273,18 @@ public final class App extends JFrame {
         boolean usb=medium==2;
         String heading=medium==0?"Как подключиться?":usb?"Отладка по USB":role==0?"Что хотите сделать?":role==1?"Запросить экран":"Показать свой экран";
         add(a,label(heading,25,INK),0);
-        add(a,new Artwork(false),10);
+        add(a,usb?new UsbGuide():new Artwork(false),10);
         if(medium!=0)add(a,button("Назад",surface,INK,()->step(role==0?0:1,0)),12);
         if(medium==0){
             add(b,label("Способ подключения",23,INK),6);
             add(b,button("Беспроводное",PURPLE,onPrimary,()->step(1,0)),22);
             add(b,label("Устройства в одной сети",15,FAINT),7);
-            add(b,button("Проводное",SOFT,INK,()->step(2,0)),20);
+            add(b,button("Кабель",SOFT,INK,()->step(2,0)),20);
             add(b,label("Кабель USB и отладка Android",15,FAINT),7);
         }else if(usb){
             add(a,audio,10);
+            add(a,label("На Android откройте «Для разработчиков».",14,FAINT),12);
+            add(a,label("Раздел скрыт? Нажмите 7 раз на номер сборки.",14,FAINT),5);
             add(b,label("Подключите Android",23,INK),2);
             add(b,label("Включите отладку по USB и откройте flowly.",14,FAINT),10);
             add(b,label("Выберите действие на телефоне или планшете.",14,FAINT),4);

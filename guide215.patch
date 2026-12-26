@@ -1,0 +1,368 @@
+diff --git a/README.md b/README.md
+index add5158..f34d2f0 100644
+--- a/README.md
++++ b/README.md
+@@ -68,8 +68,8 @@
+ ## USB и второй монитор · 2.15
+ 
+ 1. Установи flowly 2.15 на Windows и Android. Возьми USB-кабель с передачей данных. На Android включи отладку по USB и подтверди ключ своего ПК. Подключи только одно Android-устройство по USB.
+-2. В Android выбери «Проводное», затем «Запросить экран», «Показать свой экран» или «Второй монитор». Нажми «Подключиться по USB».
+-3. На ПК выбери «Проводное». Если ADB не найден, укажи adb.exe из папки scrcpy или из распакованных [Platform-Tools](https://developer.android.com/tools/releases/platform-tools). Введи код с Android и подтверди показ на отправителе.
++2. В Android выбери «Кабель», затем «Запросить экран», «Показать свой экран» или «Второй монитор». Нажми «Подключиться по USB».
++3. На ПК выбери «Кабель». Если ADB не найден, укажи adb.exe из папки scrcpy или из распакованных [Platform-Tools](https://developer.android.com/tools/releases/platform-tools). Введи код с Android и подтверди показ на отправителе.
+ 
+ Отладка даёт компьютеру расширенный доступ. Доверяй только своему ПК и отключи отладку после работы. flowly использует временное перенаправление ADB и обычное подтверждение сеанса. Для показа экрана по кабелю Wi-Fi и режим модема не нужны. Вкладка файлов по-прежнему работает по сети.
+ 
+diff --git a/flowly-android/src/flowly/MainActivity.java b/flowly-android/src/flowly/MainActivity.java
+index 34ebc3d..ba086fe 100644
+--- a/flowly-android/src/flowly/MainActivity.java
++++ b/flowly-android/src/flowly/MainActivity.java
+@@ -1040,17 +1040,21 @@ public final class MainActivity extends Activity implements Session.Ui {
+     }
+     private void landing(){
+         scaffold(medium==0,true);nearbyList=null;
+-        if(medium==0||wide)hero();
++        if(medium==2&&action==0){
++            left.addView(new UsbGuide(this,motion(),tonal,bg,ink,muted,primary,onPrimary,accent),
++                    lp(MATCH,d(wide?188:148)));
++        }else if(medium==0||wide&&medium!=2)hero();
+         String[] questions={"Как подключиться?","Что хотите сделать?","Запросить экран","Показать свой экран","Второй монитор"};
+         add(left,text(questions[medium==0?0:action+1],wide?39:31,ink,800),18);
+         if(medium==0){
+             add(right,button("Беспроводное",Art.WIFI,primary,onPrimary,()->step(1,0)),22);
+-            add(right,button("Проводное",Art.LINK,tonal,onTonal,()->step(2,0)),10);
++            add(right,button("Кабель",Art.LINK,tonal,onTonal,()->step(2,0)),10);
+             add(right,text("Wi-Fi или USB-кабель с передачей данных",15,muted,450),14);
+             return;
+         }
+-        add(left,text(medium==2?"USB  ·  Проводное":"Wi-Fi  ·  Беспроводное",16,primary,600),8);
++        add(left,text(medium==2?"Включите отладку по USB на Android":"Wi-Fi  ·  Беспроводное",16,primary,600),8);
+         if(action==0){
++            if(medium==2)add(left,button("Настройки разработчика",Art.SETTINGS,soft,ink,this::openUsb),9);
+             add(right,button("Запросить экран",Art.SCREEN,primary,onPrimary,()->step(medium,REQUEST_SCREEN)),22);
+             add(right,button("Показать свой экран",Art.CAST,tonal,onTonal,()->step(medium,SHOW_SCREEN)),9);
+             add(right,button("Второй монитор",Art.PC,soft,ink,()->step(medium,SECOND)),9);
+@@ -1074,7 +1078,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+         }
+         if(medium==2){
+             add(right,button("Подключиться по USB",Art.LINK,primary,onPrimary,this::usbStart),18);
+-            add(right,text("На ПК выберите «Проводное» и введите код с этого устройства. Wi-Fi не нужен.",15,muted,450),12);
++            add(right,text("На ПК выберите «Кабель» и введите код с этого устройства. Wi-Fi не нужен.",15,muted,450),12);
+             return;
+         }
+         nearPanel(right);
+@@ -1798,7 +1802,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+             title(s.joined?"Подключено":"Приглашаем «"+s.peer+"»",s.joined?"Откройте «flowly» на принимающем устройстве.":"На втором устройстве должно быть включено ожидание в одной сети Wi-Fi.",Art.CAST);
+             add(right,button("Отмена",Art.CLOSE,soft,ink,this::home),16);return;
+         }
+-        if(s.wired)title("Код USB","На ПК откройте flowly → Проводное. Введите код и подтвердите отладку на Android.",Art.LINK);
++        if(s.wired)title("Код USB","На ПК откройте flowly → Кабель. Введите код и подтвердите отладку на Android.",Art.LINK);
+         else title("Код подключения","На втором устройстве выберите «Ввести код» и введите этот код.",Art.CAST);
+         LinearLayout card=column();pad(card,14,22);card.setBackground(round(tonal,34));
+         TextView code=center(s.pin.substring(0,3)+" "+s.pin.substring(3),54,onTonal,700);
+@@ -1978,7 +1982,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+         scaffold(false,false);
+         String h="Готовим код",sub="Оставьте приложение открытым.";
+         if(s.phase==SEARCH){h="Ищем устройство";sub="Оба устройства должны быть в одной сети Wi-Fi.";}
+-        if(s.wired&&(s.phase==SEARCH||s.phase==START)){h="Готовим USB";sub="Откройте «Проводное» в flowly на компьютере.";}
++        if(s.wired&&(s.phase==SEARCH||s.phase==START)){h="Готовим USB";sub="Откройте «Кабель» в flowly на компьютере.";}
+         if(s.phase==CHECK){h="Проверяем код";sub="Устанавливаем защищённое соединение.";}
+         if(s.phase==PENDING){h="Ждём разрешения";sub="Подтвердите показ на устройстве «"+s.peer+"» и разрешите захват экрана в Android.";}
+         if(s.nearby()&&(s.phase==START||s.phase==CHECK||s.phase==SEARCH)){
+diff --git a/flowly-android/src/flowly/UsbGuide.java b/flowly-android/src/flowly/UsbGuide.java
+new file mode 100644
+index 0000000..832f0e9
+--- /dev/null
++++ b/flowly-android/src/flowly/UsbGuide.java
+@@ -0,0 +1,106 @@
++package ru.merwleem.flowly;
++
++import android.content.Context;
++import android.graphics.*;
++import android.os.SystemClock;
++import android.view.View;
++
++final class UsbGuide extends View {
++    private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final int tile,surface,ink,muted,primary,onPrimary,accent;
++    private final boolean animate;
++    private final long start=SystemClock.uptimeMillis();
++    private Canvas g;
++    UsbGuide(Context ctx,boolean motion,int tile,int surface,int ink,int muted,int primary,int onPrimary,int accent){
++        super(ctx);
++        this.tile=tile;this.surface=surface;this.ink=ink;this.muted=muted;
++        this.primary=primary;this.onPrimary=onPrimary;this.accent=accent;
++        animate=motion;
++        p.setStrokeCap(Paint.Cap.ROUND);p.setTypeface(Typeface.DEFAULT_BOLD);
++        setContentDescription("На Android откройте настройки разработчика, включите отладку по USB и разрешите подключение своего ПК. Если раздел скрыт, нажмите семь раз на номер сборки.");
++    }
++    protected void onDraw(Canvas canvas){
++        g=canvas;
++        float scale=Math.min(getWidth()/326f,getHeight()/154f);
++        int save=g.save();
++        g.translate((getWidth()-326*scale)/2,(getHeight()-154*scale)/2);g.scale(scale,scale);
++        g.clipRect(0,0,326,154);
++        drawGuide(animate?(SystemClock.uptimeMillis()-start)%10800/1000f:5.7f);
++        g.restoreToCount(save);g=null;
++        if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateOnAnimation();
++    }
++    private void box(int c,float x,float y,float w,float h,float r){
++        p.setColor(c);g.drawRoundRect(x,y,x+w,y+h,r,r,p);
++    }
++    private void line(int c,float x,float y,float u,float v,float width){
++        p.setColor(c);p.setStrokeWidth(width);g.drawLine(x,y,u,v,p);
++    }
++    private void caption(String s,float x,float y,int size,int c,float opacity){
++        p.setColor(c);p.setAlpha(Math.round(255*opacity));p.setTextSize(size);
++        float width=p.measureText(s);
++        if(width>184)p.setTextSize(size*184/width);
++        g.drawText(s,x,y,p);
++    }
++
++    private static final String[] title={"Настройки","Для разработчиков","Подключение"};
++    private static final String[] first={"Нажмите 7 раз","Включите","Разрешите отладку"};
++    private static final String[] second={"на номер сборки","отладку по USB","для своего ПК"};
++    private static float smooth(float u){
++        u=Math.max(0,Math.min(1,u));return u*u*(3-2*u);
++    }
++    private void drawGuide(float time){
++        int step=(int)(time/3.6f)%3;
++        float t=time%3.6f;
++        float show=smooth(t/.32f)*smooth((3.6f-t)/.32f);
++        float enabled=step==0?0:step==1?smooth((t-1.08f)/.46f):1;
++        float plug=step==2?smooth((t-.35f)/.65f)*smooth((3.6f-t)/.45f):0;
++        float pulse=(float)Math.sin(time*Math.PI/1.8);
++        box(tile,0,0,326,154,31);
++        box(accent,17,28+pulse*3,87,87,44);
++        box(ink,28,12,71,118,16);
++        box(surface,32,16,63,110,12);
++        box(ink,55,20,17,3,2);
++        box(muted,39,33,38,4,2);
++        box(tile,39,41,26,3,2);
++        box(tile,37,52,53,25,8);
++        if(step==0){
++            int taps=Math.min(7,(int)(Math.max(0,t-.42f)/.33f));
++            for(int j=0;j<7;j++)box(j<taps?primary:muted,40+j*7,62,5,5,3);
++            float hit=(t-.42f)/.33f;
++            if(hit>0&&hit<7){
++                float r=3+6*(1-hit%1);
++                box(primary,65-r,74-r,2*r,2*r,r);
++            }
++        }else{
++            box(ink,41,62,13,4,2);
++            box(enabled>.48?primary:muted,58,56,29,17,9);
++            float k=enabled;
++            if(step==1&&t>1.5f)k+=.1f*(float)(Math.sin((t-1.5)*12)*Math.exp(-(t-1.5)*6));
++            box(enabled>.48?onPrimary:surface,61+12*k,59,11,11,6);
++        }
++        box(tile,39,86,42,4,2);
++        box(tile,39,96,23,4,2);
++        box(muted,55,119,17,2,1);
++        if(plug>0){
++            float y=130+25*(1-plug);
++            box(ink,61,y+8,5,25,2);
++            box(primary,55,y,17,13,4);
++            float ok=smooth((t-1.2f)/.42f)*show;
++            if(ok>0){
++                box(primary,92-17*ok,94-17*ok,34*ok,34*ok,17*ok);
++                line(onPrimary,92-7*ok,94,92-2*ok,94+5*ok,3*ok);
++                line(onPrimary,92-2*ok,94+5*ok,92+8*ok,94-5*ok,3*ok);
++            }
++        }
++        for(int i=0,x=123;i<3;i++){
++            int length=i==step?31:9;
++            box(i==step?primary:muted,x,120,length,6,3);x+=length+6;
++        }
++        float x=123+9*(1-show);
++        if(show>0){
++            caption(title[step],x,43,14,primary,show);
++            caption(first[step],x,75,18,ink,show);
++            caption(second[step],x,97,18,ink,show);
++        }
++    }
++}
+diff --git a/flowly-android/tests/usb.py b/flowly-android/tests/usb.py
+index f653515..ac15caa 100644
+--- a/flowly-android/tests/usb.py
++++ b/flowly-android/tests/usb.py
+@@ -19,7 +19,9 @@ for mode,label in [(2,'Запросить экран'),(3,'Второй мони
+     adb('shell','am','force-stop',package)
+     adb('shell','am','start','-W','-n',package+'/ru.merwleem.flowly.MainActivity')
+     time.sleep(2.5)
+-    tap('Проводное');tap(label);tap('Подключиться по USB')
++    tap('Кабель')
++    assert any('включите отладку по usb' in node.get('content-desc','').lower() for node in ui().iter('node')), 'USB guide missing'
++    tap(label);tap('Подключиться по USB')
+     pin=next(x.get('text').replace(' ','') for x in ui().iter('node') if re.fullmatch(r'[0-9]{3} ?[0-9]{3}',x.get('text','')))
+     sp.run(['java','-cp','win/dist/*:win/dist','ru.pereliv.flow.AdbCheck',str(mode),shutil.which('adb')],env=dict(os.environ,FLOWLY_PIN=pin),timeout=45,check=True)
+     assert 'tcp:42782' not in adb('forward','--list')
+diff --git a/flowly-windows/src/flowly/App.java b/flowly-windows/src/flowly/App.java
+index c15ace8..55b3eb8 100644
+--- a/flowly-windows/src/flowly/App.java
++++ b/flowly-windows/src/flowly/App.java
+@@ -273,16 +273,18 @@ public final class App extends JFrame {
+         boolean usb=medium==2;
+         String heading=medium==0?"Как подключиться?":usb?"Отладка по USB":role==0?"Что хотите сделать?":role==1?"Запросить экран":"Показать свой экран";
+         add(a,label(heading,25,INK),0);
+-        add(a,new Artwork(false),10);
++        add(a,usb?new UsbGuide():new Artwork(false),10);
+         if(medium!=0)add(a,button("Назад",surface,INK,()->step(role==0?0:1,0)),12);
+         if(medium==0){
+             add(b,label("Способ подключения",23,INK),6);
+             add(b,button("Беспроводное",PURPLE,onPrimary,()->step(1,0)),22);
+             add(b,label("Устройства в одной сети",15,FAINT),7);
+-            add(b,button("Проводное",SOFT,INK,()->step(2,0)),20);
++            add(b,button("Кабель",SOFT,INK,()->step(2,0)),20);
+             add(b,label("Кабель USB и отладка Android",15,FAINT),7);
+         }else if(usb){
+             add(a,audio,10);
++            add(a,label("На Android откройте «Для разработчиков».",14,FAINT),12);
++            add(a,label("Раздел скрыт? Нажмите 7 раз на номер сборки.",14,FAINT),5);
+             add(b,label("Подключите Android",23,INK),2);
+             add(b,label("Включите отладку по USB и откройте flowly.",14,FAINT),10);
+             add(b,label("Выберите действие на телефоне или планшете.",14,FAINT),4);
+diff --git a/flowly-windows/src/flowly/UsbGuide.java b/flowly-windows/src/flowly/UsbGuide.java
+new file mode 100644
+index 0000000..2a59a1c
+--- /dev/null
++++ b/flowly-windows/src/flowly/UsbGuide.java
+@@ -0,0 +1,106 @@
++package ru.pereliv.flow;
++
++import java.awt.*;
++import java.awt.geom.Line2D;
++import javax.swing.JPanel;
++import static ru.pereliv.flow.App.*;
++
++final class UsbGuide extends JPanel {
++    private final Color tile=SOFT,ink=INK,muted=FAINT,primary=PURPLE,accent=bunnySpark;
++    private final boolean animate=pref.getBoolean("motion",true);
++    private final Pulse clock=new Pulse(()->{repaint();return true;});
++    private final long start=System.nanoTime();
++    private Graphics2D g;
++    UsbGuide(){
++        setOpaque(false);setPreferredSize(new Dimension(326,184));
++        getAccessibleContext().setAccessibleName("Включите отладку по USB в настройках разработчика Android и разрешите подключение своего ПК.");
++        addHierarchyListener(e->{if(animate&&isShowing())clock.start();else clock.stop();});
++    }
++    public void removeNotify(){clock.stop();super.removeNotify();}
++    protected void paintComponent(Graphics graphics){
++        super.paintComponent(graphics);
++        g=(Graphics2D)graphics.create();
++        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
++        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
++        double scale=Math.min(getWidth()/326.,getHeight()/154.);
++        g.translate((getWidth()-326*scale)/2,(getHeight()-154*scale)/2);g.scale(scale,scale);
++        g.clipRect(0,0,326,154);
++        drawGuide(animate?(System.nanoTime()-start)%10800000000L/1e9f:5.7f);
++        g.dispose();g=null;
++    }
++    private void box(Color c,float x,float y,float w,float h,float r){
++        Artwork.rect(g,c,x,y,w,h,r);
++    }
++    private void line(Color c,float x,float y,float u,float v,float width){
++        g.setColor(c);g.setStroke(new BasicStroke(width,1,1));g.draw(new Line2D.Float(x,y,u,v));
++    }
++    private void caption(String s,float x,float y,int size,Color c,float opacity){
++        g.setColor(c);g.setComposite(AlphaComposite.SrcOver.derive(opacity));
++        g.setFont(font(size,true));
++        int width=g.getFontMetrics().stringWidth(s);
++        if(width>184)g.setFont(g.getFont().deriveFont(size*184f/width));
++        g.drawString(s,x,y);
++    }
++
++    private static final String[] title={"Настройки","Для разработчиков","Подключение"};
++    private static final String[] first={"Нажмите 7 раз","Включите","Разрешите отладку"};
++    private static final String[] second={"на номер сборки","отладку по USB","для своего ПК"};
++    private static float smooth(float u){
++        u=Math.max(0,Math.min(1,u));return u*u*(3-2*u);
++    }
++    private void drawGuide(float time){
++        int step=(int)(time/3.6f)%3;
++        float t=time%3.6f;
++        float show=smooth(t/.32f)*smooth((3.6f-t)/.32f);
++        float enabled=step==0?0:step==1?smooth((t-1.08f)/.46f):1;
++        float plug=step==2?smooth((t-.35f)/.65f)*smooth((3.6f-t)/.45f):0;
++        float pulse=(float)Math.sin(time*Math.PI/1.8);
++        box(tile,0,0,326,154,31);
++        box(accent,17,28+pulse*3,87,87,44);
++        box(ink,28,12,71,118,16);
++        box(surface,32,16,63,110,12);
++        box(ink,55,20,17,3,2);
++        box(muted,39,33,38,4,2);
++        box(tile,39,41,26,3,2);
++        box(tile,37,52,53,25,8);
++        if(step==0){
++            int taps=Math.min(7,(int)(Math.max(0,t-.42f)/.33f));
++            for(int j=0;j<7;j++)box(j<taps?primary:muted,40+j*7,62,5,5,3);
++            float hit=(t-.42f)/.33f;
++            if(hit>0&&hit<7){
++                float r=3+6*(1-hit%1);
++                box(primary,65-r,74-r,2*r,2*r,r);
++            }
++        }else{
++            box(ink,41,62,13,4,2);
++            box(enabled>.48?primary:muted,58,56,29,17,9);
++            float k=enabled;
++            if(step==1&&t>1.5f)k+=.1f*(float)(Math.sin((t-1.5)*12)*Math.exp(-(t-1.5)*6));
++            box(enabled>.48?onPrimary:surface,61+12*k,59,11,11,6);
++        }
++        box(tile,39,86,42,4,2);
++        box(tile,39,96,23,4,2);
++        box(muted,55,119,17,2,1);
++        if(plug>0){
++            float y=130+25*(1-plug);
++            box(ink,61,y+8,5,25,2);
++            box(primary,55,y,17,13,4);
++            float ok=smooth((t-1.2f)/.42f)*show;
++            if(ok>0){
++                box(primary,92-17*ok,94-17*ok,34*ok,34*ok,17*ok);
++                line(onPrimary,92-7*ok,94,92-2*ok,94+5*ok,3*ok);
++                line(onPrimary,92-2*ok,94+5*ok,92+8*ok,94-5*ok,3*ok);
++            }
++        }
++        for(int i=0,x=123;i<3;i++){
++            int length=i==step?31:9;
++            box(i==step?primary:muted,x,120,length,6,3);x+=length+6;
++        }
++        float x=123+9*(1-show);
++        if(show>0){
++            caption(title[step],x,43,14,primary,show);
++            caption(first[step],x,75,18,ink,show);
++            caption(second[step],x,97,18,ink,show);
++        }
++    }
++}
+diff --git a/flowly-windows/tests/AdbCheck.java b/flowly-windows/tests/AdbCheck.java
+index c78284b..7a145cf 100644
+--- a/flowly-windows/tests/AdbCheck.java
++++ b/flowly-windows/tests/AdbCheck.java
+@@ -31,15 +31,23 @@ public class AdbCheck {
+             var im=new BufferedImage(640,height,BufferedImage.TYPE_INT_RGB);
+             var g=im.createGraphics();g.setColor(java.awt.Color.MAGENTA);g.fillRect(0,0,640,height);g.dispose();
+             var bytes=new ByteArrayOutputStream();ImageIO.write(im,"jpg",bytes);
+-            for(int i=0;i<60;i++){
+-                link.still(bytes.toByteArray());
+-                Thread.sleep(100);
+-                while(link.in.available()>0){
++            // TLS available() only reports already decrypted bytes. Read the actual feedback stream.
++            byte[] jpg=bytes.toByteArray();
++            Thread frames=new Thread(()->{
++                try{
++                    for(int i=0;i<100;i++){link.still(jpg);Thread.sleep(100);}
++                }catch(IOException|InterruptedException ignored){}
++            });
++            frames.setDaemon(true);frames.start();
++            long until=System.nanoTime()+12000000000L;
++            try{
++                while(System.nanoTime()<until){
+                     int t=link.in.readUnsignedByte();
+                     if(t==Link.PAINTED){System.out.println("Android painted the USB frame");return;}
+                     if(t==Link.PING)link.signal(Link.PING);
++                    else System.out.println("Android feedback "+t);
+                 }
+-            }
++            }finally{frames.interrupt();}
+             throw new AssertionError("No visible frame");
+         }
+     }

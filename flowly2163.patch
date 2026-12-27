@@ -1,0 +1,1317 @@
+diff --git a/README.md b/README.md
+index b4b7ba2..205b9af 100644
+--- a/README.md
++++ b/README.md
+@@ -10,6 +10,11 @@
+ 
+ Дальше используй **Настройки → Проверить обновления**. Приложение выбирает последний стабильный файл своей платформы и сверяет SHA-256. Android дополнительно проверяет пакет и подпись. При первой установке обновления Android может попросить разрешить установку из flowly Stable. Для Windows подтверди запуск установщика.
+ 
++## Что нового в 2.16.3
++
++- При отключении изображение плавно размывается и гаснет. Потом в центре появляется Фолли и роняет слезу. Если последний кадр недоступен, фон просто темнеет.
++- Исправили повторные приглашения в локальной сети. Запрос можно принять даже с экрана «Показ завершён». Для надёжной доставки обнови оба устройства.
++
+ ## Что нового в 2.16.2
+ 
+ - После отключения фон плавно темнеет и размывается. Белый зайчик подмигивает, роняет слезу и перемещается на своё место. Эффект можно отключить в настройках анимаций.
+@@ -85,9 +90,9 @@
+ 
+ Перед публикацией запусти `python3 tools/update-index.py flowly-2.14-stable.apk flowly-2.14-Windows-x64-Setup.exe` и приложи полученный `flowly-updates.json` к релизу для резервной проверки. Для обновления одной платформы передай также последний файл другой платформы с его оригинальным именем.
+ 
+-## USB и второй монитор · 2.16.2
++## USB и второй монитор · 2.16.3
+ 
+-1. Установи flowly 2.16.2 на Windows и Android. Возьми USB-кабель с передачей данных. На Android включи отладку по USB и подтверди ключ своего ПК. Подключи только одно Android-устройство по USB.
++1. Установи flowly 2.16.3 на Windows и Android. Возьми USB-кабель с передачей данных. На Android включи отладку по USB и подтверди ключ своего ПК. Подключи только одно Android-устройство по USB.
+ 2. В Android выбери «Кабель», затем «Запросить экран», «Показать свой экран» или «Второй монитор». Нажми «Подключиться по USB».
+ 3. На ПК выбери «Кабель». ADB уже в установщике. После разрешения отладки flowly подключится автоматически, когда на Android нажмёшь «Подключиться по USB». Подтверди показ на отправителе. Если автоподключение недоступно, на ПК нажми «Ввести код вручную». На некоторых ПК нужен USB-драйвер производителя устройства.
+ 
+diff --git a/flowly-android/AndroidManifest.xml b/flowly-android/AndroidManifest.xml
+index c0b6010..5879750 100644
+--- a/flowly-android/AndroidManifest.xml
++++ b/flowly-android/AndroidManifest.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-    package="ru.merwleem.flowly.stable" android:versionCode="37" android:versionName="2.16.2">
++    package="ru.merwleem.flowly.stable" android:versionCode="38" android:versionName="2.16.3">
+     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+     <uses-permission android:name="android.permission.INTERNET"/>
+     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+diff --git a/flowly-android/build.sh b/flowly-android/build.sh
+index c3c3ed3..a7f8ebd 100644
+--- a/flowly-android/build.sh
++++ b/flowly-android/build.sh
+@@ -31,9 +31,9 @@ java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target
+ java -Xmx1700m -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 26 --lib "$API" --pg-conf proguard.pro --output "$WORK/dex" "$WORK/code.jar" "$ZX" "$BC" "$WORK/colors.jar"
+ (cd "$WORK/dex" && zip -q "$WORK/app.apk" classes*.dex)
+ "$BT/zipalign" -f -p 4 "$WORK/app.apk" "$WORK/aligned.apk"
+-cp "$WORK/aligned.apk" "$B/flowly-2.16.2-unsigned.apk"
++cp "$WORK/aligned.apk" "$B/flowly-2.16.3-unsigned.apk"
+ if [[ -n "${KEYSTORE:-}" ]]; then
+-    bash sign.sh "$B/flowly-2.16.2-unsigned.apk" "$B/flowly-2.16.2-stable.apk"
++    bash sign.sh "$B/flowly-2.16.3-unsigned.apk" "$B/flowly-2.16.3-stable.apk"
+ else
+     echo "Unsigned APK in $B. Supply the original KEYSTORE to sign the release."
+ fi
+diff --git a/flowly-android/sign-local.cmd b/flowly-android/sign-local.cmd
+index 861c96c..7150ae0 100644
+--- a/flowly-android/sign-local.cmd
++++ b/flowly-android/sign-local.cmd
+@@ -5,15 +5,15 @@ if not defined ANDROID_HOME set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
+ set "TOOL=%ANDROID_HOME%\build-tools\35.0.0\apksigner.bat"
+ if not exist "%TOOL%" (echo Install Android SDK Build Tools 35.0.0 first. & pause & exit /b 1)
+ if "%~1"=="" (echo Drag the original flowly keystore onto this script. & pause & exit /b 1)
+-if not exist "flowly-2.16.2-unsigned.apk" (echo Missing unsigned APK. & pause & exit /b 1)
+-call "%TOOL%" sign --ks "%~f1" --ks-key-alias flowly --v4-signing-enabled false --out "flowly-2.16.2-check.apk" "flowly-2.16.2-unsigned.apk"
++if not exist "flowly-2.16.3-unsigned.apk" (echo Missing unsigned APK. & pause & exit /b 1)
++call "%TOOL%" sign --ks "%~f1" --ks-key-alias flowly --v4-signing-enabled false --out "flowly-2.16.3-check.apk" "flowly-2.16.3-unsigned.apk"
+ if errorlevel 1 goto failed
+-call "%TOOL%" verify --print-certs "flowly-2.16.2-check.apk" > "flowly-2.16.2-cert.txt"
++call "%TOOL%" verify --print-certs "flowly-2.16.3-check.apk" > "flowly-2.16.3-cert.txt"
+ if errorlevel 1 goto failed
+-findstr /i /c:"certificate SHA-256 digest: 5eb5f302e465d2ab95c09279d6b82fac265f3ca8299efec3df8c707f4f54042d" "flowly-2.16.2-cert.txt" >nul
++findstr /i /c:"certificate SHA-256 digest: 5eb5f302e465d2ab95c09279d6b82fac265f3ca8299efec3df8c707f4f54042d" "flowly-2.16.3-cert.txt" >nul
+ if errorlevel 1 goto failed
+-move /y "flowly-2.16.2-check.apk" "flowly-2.16.2-stable.apk"
+-echo Signed and verified flowly-2.16.2-stable.apk
++move /y "flowly-2.16.3-check.apk" "flowly-2.16.3-stable.apk"
++echo Signed and verified flowly-2.16.3-stable.apk
+ pause
+ exit /b 0
+ :failed
+diff --git a/flowly-android/sign.sh b/flowly-android/sign.sh
+index a0e1f7a..ffc8bf2 100644
+--- a/flowly-android/sign.sh
++++ b/flowly-android/sign.sh
+@@ -2,8 +2,8 @@
+ # Sign locally with the existing key. This script never generates a replacement.
+ set -euo pipefail
+ root=$(cd "$(dirname "$0")" && pwd)
+-infile="${1:-$root/out/flowly-2.16.2-unsigned.apk}"
+-outfile="${2:-$root/out/flowly-2.16.2-stable.apk}"
++infile="${1:-$root/out/flowly-2.16.3-unsigned.apk}"
++outfile="${2:-$root/out/flowly-2.16.3-stable.apk}"
+ : "${KEYSTORE:?Provide the original release keystore}" "${KS_PASS_FILE:?Provide the password file}"
+ fingerprint=$(keytool -exportcert -alias flowly -keystore "$KEYSTORE" -storepass:file "$KS_PASS_FILE" | sha256sum | cut -d' ' -f1)
+ if [[ "$fingerprint" != "$(cat "$root/android.sha256")" ]]; then
+diff --git a/flowly-android/src/flowly/Farewell.java b/flowly-android/src/flowly/Farewell.java
+index dd7b6d9..215d0c3 100644
+--- a/flowly-android/src/flowly/Farewell.java
++++ b/flowly-android/src/flowly/Farewell.java
+@@ -10,7 +10,7 @@ final class Farewell {
+     static float arrive(double t){return ease(t,.19,.56);}
+     static float slide(double t){return ease(t,1.19,END);}
+     static float reveal(double t){return ease(t,1.24,2.01);}
+-    static float dim(double t){return (.34f+.44f*ease(t,0,.4f))*(1-reveal(t));}
++    static float dim(double t){return 1-reveal(t);}
+     static float zoom(double t){
+         return .72f+.28f*arrive(t)+.055f*(ease(t,.29,.51)-ease(t,.51,.73));
+     }
+diff --git a/flowly-android/src/flowly/MainActivity.java b/flowly-android/src/flowly/MainActivity.java
+index a850d89..251feb2 100644
+--- a/flowly-android/src/flowly/MainActivity.java
++++ b/flowly-android/src/flowly/MainActivity.java
+@@ -95,7 +95,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+     private String monitorKey="";
+     boolean expecting(String key){return page==MONITOR&&monitorKey.equals(key);}
+     private boolean resumed;
+-    boolean availableForInvite(){return drop==null&&!isFinishing();}
++    boolean availableForInvite(){return drop==null&&!isFinishing()&&!isDestroyed()&&fading==null;}
+     boolean readyToWatch(){return resumed&&hasWindowFocus()&&getSystemService(PowerManager.class).isInteractive()&&!getSystemService(KeyguardManager.class).isKeyguardLocked();}
+     void standbyChanged(){if(Session.active==null&&(page==DEVICES||page==HOME||page==MONITOR))redraw();}
+     private void unlockViewer(){
+@@ -198,12 +198,13 @@ public final class MainActivity extends Activity implements Session.Ui {
+     @Override public void onBackPressed(){back();}
+     @Override public void onStop(){
+         super.onStop();stopDiscovery();
++        if(fading!=null){faded=fading;fading=null;redraw();}
+         if(playback!=null)playback.dismiss();
+         driving=false;
+         if(watch!=null&&Session.active!=null&&Session.active.phase==WATCH)controlBar(Session.active);
+     }
+     @Override public void onDestroy(){
+-        stopCable();if(tour!=null)tour.dismiss();stopDrop();handler.removeCallbacksAndMessages(null);
++        faded=fading=null;stopCable();if(tour!=null)tour.dismiss();stopDrop();handler.removeCallbacksAndMessages(null);
+         if(Session.ui==this){
+             Session.ui=null;
+             Session s=Session.active;
+@@ -1282,7 +1283,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+         if(!saved.isEmpty()&&medium!=2){trustedAction(saved,action==SHOW_SCREEN);return;}
+         if(action==SHOW_SCREEN){connectNear(p,true,"");return;}
+         if(near==null)return;
+-        near.request(p.ip,()->handler.post(()->{if(resumed&&Session.active==null)toast("Нет ответа. Попробуйте подключение по коду.");}));
++        near.request(p.ip,()->handler.post(()->{if(resumed&&Session.active==null)toast("Нет ответа. Откройте flowly на втором устройстве или подключитесь по коду.");}));
+         toast("Запрос отправлен");
+     }
+     private void go(int where){
+@@ -1578,11 +1579,14 @@ public final class MainActivity extends Activity implements Session.Ui {
+         }catch(Exception ignored){}
+         near=new Near(Trusted.id(this),Session.device(this),getResources().getConfiguration().smallestScreenWidthDp>=600?"tablet":"phone",new Near.Events(){
+             public void changed(){handler.post(()->renderNear());}
+-            public void invite(Near.Peer p,String key){handler.post(()->{
+-                if(!resumed||near==null||askingNear||Session.active!=null||(page!=HOME&&page!=DEVICES))return;
++            public void trusted(java.net.DatagramPacket packet){
++                Standby.receiveForeground(MainActivity.this,packet);
++            }
++            public void invite(Near.Peer p,String key,Runnable shown){handler.post(()->{
++                if(!resumed||near==null||near.events!=this||askingNear||!availableForInvite())return;
++                if(Session.active!=null&&!Session.active.closed)return;
+                 if(medium==2)return;
+                 boolean host=key.equals("R");
+-                if(!host&&action==SECOND&&!"pc".equals(p.kind))return;
+                 askingNear=true;
+                 Dialog request=sheet(host?"Запрос экрана":"Приглашение к просмотру","",(dialog,col)->{
+                     add(col,option(deviceIcon(p.kind),p.name,p.ip,true,true,null),16);
+@@ -1594,13 +1598,20 @@ public final class MainActivity extends Activity implements Session.Ui {
+                     add(col,button("Отклонить",Art.CLOSE,soft,ink,dialog::dismiss),8);
+                 });
+                 request.setOnDismissListener(dialog->askingNear=false);
++                if(request.isShowing())shown.run();
+             });}
+         });
+     }
+     void connectNear(Near.Peer p,boolean host,String key){
+-        if(Session.active!=null||near==null)return;
++        if(near==null||medium==2||!availableForInvite())return;
++        if(Session.active!=null){
++            if(!Session.active.closed)return;
++            Session.active.dismiss();
++        }
+         page=HOME;if(!host)notifyViewer();
+-        Session s=session(host,host?Near.token():key,p.ip);s.start();
++        Session s=session(host,host?Near.token():key,p.ip);
++        if(!host&&!"pc".equals(p.kind))s.requested=REQUEST_SCREEN;
++        s.start();
+         if(!host)ViewerService.keep(s);
+     }
+     void nearPanel(LinearLayout col){
+@@ -1808,7 +1819,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
+         section(right,"О программе",20);
+         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
+-        add(right,center("flowly  ·  2.16.2",14,muted,450),24);
++        add(right,center("flowly  ·  2.16.3",14,muted,450),24);
+         TextView credit=center("developed by merwleem :P",14,primary,500);
+         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+         credit.setMinHeight(d(48));
+@@ -1856,7 +1867,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
+     }
+     private void about(){
+-        sheet("О программе","flowly 2.16.2  ·  Android\nРазработчик — merwleem",(dlg,col)->{
++        sheet("О программе","flowly 2.16.3  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
+             section(col,"Лицензии и уведомления",20);
+             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
+@@ -2267,6 +2278,19 @@ public final class MainActivity extends Activity implements Session.Ui {
+             s.dismiss();go(DEVICES);
+         }),wide&&!normal?0:24);
+         else add(right,button(s.host?"Создать новый код":"Ввести код ещё раз",Art.REFRESH,primary,onPrimary,s.host?this::send:this::entry),wide&&!normal?0:24);
++        if(!normal&&!s.trusted.isEmpty()&&near!=null){
++            for(Near.Peer peer:near.peers.values())if(s.trusted.equals(Trusted.nearby(this,peer))){
++                add(right,button("Спросить с подтверждением",Art.WIFI,tonal,onTonal,()->{
++                    s.dismiss();page=HOME;redraw();
++                    if(s.host)connectNear(peer,true,"");
++                    else if(near!=null){
++                        near.request(peer.ip,()->handler.post(()->toast("Нет ответа. Откройте flowly на обоих устройствах.")));
++                        toast("Запрос отправлен");
++                    }
++                }),8);
++                break;
++            }
++        }
+         if(normal)add(right,button("История трансляций",Art.HISTORY,tonal,onTonal,this::openHistory),9);
+         add(right,button("На главную",Art.BACK,soft,ink,this::home),9);
+     }
+@@ -2991,30 +3015,103 @@ public final class MainActivity extends Activity implements Session.Ui {
+             positionTools(s,gap,align);
+         }
+     }
+-    // Keep only a tiny, blurred sample of flowly's UI, never the video surface.
++    private static Bitmap soften(Bitmap input){
++        float ratio=Math.min(1,540f/Math.max(input.getWidth(),input.getHeight()));
++        int w=Math.max(1,Math.round(input.getWidth()*ratio)),h=Math.max(1,Math.round(input.getHeight()*ratio));
++        Bitmap b=Bitmap.createScaledBitmap(input,w,h,true);
++        int[] pixels=new int[w*h];
++        b.getPixels(pixels,0,w,0,0,w,h);
++        SoftFocus.blur(pixels,w,h,Math.max(3,Math.max(w,h)/42));
++        return Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888);
++    }
+     private Bitmap frostSample(){
+         if(root.getWidth()<8||root.getHeight()<8||display!=null)return null;
+-        int w=Math.max(8,Math.min(240,root.getWidth()/6));
+-        int h=Math.max(8,Math.min(240,root.getHeight()/6));
+-        Bitmap sample=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+-        Canvas out=new Canvas(sample);
+-        out.drawColor(bg);
+-        out.scale(w/(float)root.getWidth(),h/(float)root.getHeight());
++        float scale=Math.min(1,540f/Math.max(root.getWidth(),root.getHeight()));
++        Bitmap sample=Bitmap.createBitmap(Math.max(1,Math.round(root.getWidth()*scale)),
++            Math.max(1,Math.round(root.getHeight()*scale)),Bitmap.Config.ARGB_8888);
++        Canvas out=new Canvas(sample);out.drawColor(bg);out.scale(scale,scale);
+         try{root.draw(out);}catch(RuntimeException unsupported){return null;}
+-        return Bitmap.createScaledBitmap(sample,Math.max(4,w/3),Math.max(4,h/3),true);
++        return soften(sample);
++    }
++    // Hold only the visible video layer during the fade. No file or background capture.
++    private Session fading, faded;
++    private void fadePicture(Session s){
++        fading=s;
++        stopViewerInput();
++        FrameLayout stage=watch;
++        float x=display.getX(),y=display.getY();
++        int w=display.getWidth(),h=display.getHeight();
++        FrameLayout cover=new FrameLayout(this);
++        cover.setClickable(true);
++        cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
++        stage.addView(cover,new FrameLayout.LayoutParams(MATCH,MATCH));
++        class Exit {
++            boolean started;
++            void begin(Bitmap frame){
++                if(started||fading!=s||watch!=stage||Session.active!=s||isDestroyed())return;
++                started=true;
++                ImageView freeze=new ImageView(MainActivity.this);
++                freeze.setScaleType(ImageView.ScaleType.FIT_XY);
++                freeze.setImageBitmap(frame);
++                freeze.setTranslationX(x);freeze.setTranslationY(y);
++                cover.addView(freeze,new FrameLayout.LayoutParams(w,h,Gravity.TOP|Gravity.LEFT));
++                boolean gpu=Build.VERSION.SDK_INT>=31&&stage.isHardwareAccelerated();
++                ImageView soft=new ImageView(MainActivity.this);
++                if(frame!=null&&!gpu){
++                    soft.setScaleType(ImageView.ScaleType.FIT_XY);soft.setAlpha(0);
++                    soft.setTranslationX(x);soft.setTranslationY(y);
++                    cover.addView(soft,new FrameLayout.LayoutParams(w,h,Gravity.TOP|Gravity.LEFT));
++                    Lan.work("blur",()->{
++                        Bitmap b=soften(frame);
++                        handler.post(()->{if(fading==s&&soft.isAttachedToWindow())soft.setImageBitmap(b);});
++                    });
++                }
++                View shadow=new View(MainActivity.this);
++                shadow.setBackgroundColor(0xff060d1f);shadow.setAlpha(0);
++                cover.addView(shadow,new FrameLayout.LayoutParams(MATCH,MATCH));
++                android.animation.ValueAnimator anim=android.animation.ValueAnimator.ofFloat(0,1);
++                anim.setDuration(510);anim.setInterpolator(new LinearInterpolator());
++                anim.addUpdateListener(a->{
++                    if(fading!=s||watch!=stage||!resumed){a.cancel();return;}
++                    float u=(float)a.getAnimatedValue();
++                    float blur=Farewell.ease(u,0,.78);
++                    if(frame!=null&&gpu){
++                        float radius=Math.max(.1f,Math.min(96,d(26))*blur);
++                        freeze.setRenderEffect(RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP));
++                    }else soft.setAlpha(blur);
++                    shadow.setAlpha(Farewell.ease(u,.04,1));
++                });
++                anim.addListener(new android.animation.AnimatorListenerAdapter(){
++                    @Override public void onAnimationEnd(android.animation.Animator a){
++                        freeze.setImageDrawable(null);soft.setImageDrawable(null);
++                        if(fading!=s)return;
++                        fading=null;faded=s;
++                        if(!isDestroyed()&&Session.active==s)redraw();
++                    }
++                });
++                anim.start();
++            }
++        }
++        Exit exit=new Exit();
++        float scale=Math.min(1,1440f/Math.max(w,h));
++        Bitmap copy=Bitmap.createBitmap(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),Bitmap.Config.ARGB_8888);
++        try{
++            if(still!=null&&still.getDrawable()!=null){
++                Canvas c=new Canvas(copy);c.scale(scale,scale);still.draw(c);
++                exit.begin(copy);return;
++            }
++            if(s.surface!=null&&s.surface.isValid()){
++                PixelCopy.request(s.surface,copy,result->exit.begin(result==PixelCopy.SUCCESS?copy:null),handler);
++                handler.postDelayed(()->exit.begin(null),100);
++                return;
++            }
++        }catch(RuntimeException unavailable){/* Surface gone. Fade to the same solid backdrop. */}
++        exit.begin(null);
+     }
+-    // Only the result screen is sampled. Never take a snapshot of the video surface.
+     private void showFarewell(Bunny target){
+-        View content=root.getChildAt(root.getChildCount()-1);
+         target.setVisibility(View.INVISIBLE);
+         View veil=new View(this){
+-            final Paint haze=new Paint(Paint.FILTER_BITMAP_FLAG);
+-            final Rect bounds=new Rect();
+             final int[] here=new int[2],there=new int[2];
+-            Bitmap sample;
+-            @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+-                sample=null;
+-            }
+             @Override protected void onDraw(Canvas canvas){
+                 float t=(SystemClock.uptimeMillis()-target.birth)*.001f;
+                 if(t>=Farewell.END||!motion()){
+@@ -3024,21 +3121,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+                     t=Farewell.END;
+                 }
+                 int w=getWidth(),h=getHeight();
+-                if(sample==null&&content.getWidth()>0&&content.getHeight()>0){
+-                    int sw=Math.max(8,Math.min(240,w/6)),sh=Math.max(8,Math.min(240,h/6));
+-                    Bitmap b=Bitmap.createBitmap(sw,sh,Bitmap.Config.ARGB_8888);
+-                    Canvas small=new Canvas(b);small.drawColor(bg);
+-                    small.scale(sw/(float)w,sh/(float)h);
+-                    try{content.draw(small);}catch(RuntimeException unsupported){small.drawColor(bg);}
+-                    sample=Bitmap.createScaledBitmap(b,sw/3,sh/3,true);
+-                }
+-                float slide=Farewell.slide(t),reveal=Farewell.reveal(t);
+-                if(sample!=null){
+-                    int zoom=(int)(w*.035f*(1-reveal));
+-                    bounds.set(-zoom,-zoom,w+zoom,h+zoom);
+-                    haze.setAlpha(Math.round(255*(1-reveal)));
+-                    canvas.drawBitmap(sample,null,bounds,haze);
+-                }
++                float slide=Farewell.slide(t);
+                 canvas.drawARGB(Math.round(255*Farewell.dim(t)),6,13,31);
+                 target.getLocationInWindow(there);getLocationInWindow(here);
+                 float endX=there[0]-here[0]+target.getWidth()*.5f;
+@@ -3126,6 +3209,13 @@ public final class MainActivity extends Activity implements Session.Ui {
+         boolean watching=s!=null&&s.phase==WATCH;
+         if(!watching&&desktopGuide!=null){desktopGuide.dismiss();desktopGuide=null;}
+         if(watching&&watch!=null){resized();return;}
++        if(fading!=null&&fading!=s)fading=null;
++        if(faded!=s)faded=null;
++        if(s!=null&&s.phase==DONE&&s.liveAt!=0&&watch!=null&&display!=null&&faded!=s
++                &&resumed&&motion()&&display.getWidth()>0&&display.getHeight()>0){
++            if(fading==null)fadePicture(s);
++            return;
++        }
+         if(full&&!watching)fullscreen(false);
+         if(!watching&&watch!=null){
+             stopViewerInput();viewerInput=null;
+diff --git a/flowly-android/src/flowly/Near.java b/flowly-android/src/flowly/Near.java
+index 242b9ca..925fa25 100644
+--- a/flowly-android/src/flowly/Near.java
++++ b/flowly-android/src/flowly/Near.java
+@@ -9,9 +9,14 @@ final class Near implements AutoCloseable {
+     static final class Peer {
+         final String ip,name,kind,beacon;
+         long seen;
++        boolean receipts;
+         Peer(String i,String n,String k,String b){beacon=b;ip=i;name=n;kind=k;seen=System.nanoTime();}
+     }
+-    interface Events {void changed();void invite(Peer p,String token);default void trusted(DatagramPacket d){}}
++    interface Events {
++        void changed();
++        void invite(Peer p,String token,Runnable shown);
++        default void trusted(DatagramPacket d){}
++    }
+     final Map<String,Peer> peers=new ConcurrentHashMap<>();
+     final String id,kind,name;
+     final Events events;
+@@ -33,20 +38,31 @@ final class Near implements AutoCloseable {
+     public void close(){stopped=true;DatagramSocket s=socket;if(s!=null)s.close();}
+     final Map<String,String> waiting=new ConcurrentHashMap<>();
+     void request(String ip,Runnable timeout){
+-        String id=token();
+-        if(waiting.putIfAbsent(ip,id)!=null)return;
++        deliver(ip,"R",()->true,timeout);
++    }
++    void offer(String ip,String key,java.util.function.BooleanSupplier active,Runnable timeout){
++        deliver(ip,key,active,timeout);
++    }
++    // A receipt confirms that the UI displayed the dialog, never consent to connect.
++    private void deliver(String ip,String action,java.util.function.BooleanSupplier active,Runnable timeout){
++        Peer peer=peers.get(ip);
++        boolean modern=peer!=null&&peer.receipts;
++        String ticket=token(),payload=modern?action+":"+ticket:action;
++        boolean request=action.equals("R");
++        String slot=(request?"R:":"O:")+ip;
++        waiting.put(slot,ticket);
+         run(()->{
+             try{
+-                for(int i=0;i<10&&!stopped&&id.equals(waiting.get(ip));i++){
+-                    try{emit(InetAddress.getByName(ip),"R");}catch(Exception ignored){}
+-                    Thread.sleep(500);
++                for(int i=0;i<12&&!stopped&&active.getAsBoolean()&&ticket.equals(waiting.get(slot));i++){
++                    try{emit(InetAddress.getByName(ip),payload);}catch(Exception ignored){}
++                    Thread.sleep(450);
+                 }
+-            }catch(InterruptedException ignored){}
+-            if(waiting.remove(ip,id)&&!stopped)timeout.run();
++            }catch(InterruptedException ignored){Thread.currentThread().interrupt();}
++            if(waiting.remove(slot,ticket)&&!stopped&&active.getAsBoolean()&&(modern||request))timeout.run();
+         });
+     }
+-    void send(String ip,String data){
+-        run(()->{for(int i=0;i<3&&!stopped;i++)try{emit(InetAddress.getByName(ip),data);Thread.sleep(260);}catch(Exception ignored){}});
++    void receipt(InetAddress dst,String reply){
++        run(()->{try{if(!stopped)emit(dst,reply);}catch(Exception ignored){}});
+     }
+     void emit(InetAddress dst,String action)throws Exception{
+         byte[] b=("PL22|"+hint(id,day())+"|"+kind+"|"+name+"|"+action).getBytes(StandardCharsets.UTF_8);
+@@ -57,11 +73,12 @@ final class Near implements AutoCloseable {
+         for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces()))
+             if(n.isUp()&&!n.isLoopback())for(InterfaceAddress a:n.getInterfaceAddresses())
+                 if(a.getBroadcast()!=null&&a.getAddress().isSiteLocalAddress())dst.add(a.getBroadcast());
+-        for(InetAddress a:dst)try{emit(a,"H");}catch(Exception ignored){}
++        for(InetAddress a:dst)try{emit(a,"H3");}catch(Exception ignored){}
+     }
+     void listen(){
+-        long next=0;Map<String,Long> recent=new HashMap<>();
+-        try(DatagramSocket s=new DatagramSocket(PORT)){
++        long next=0;
++        Map<String,Long> recent=new ConcurrentHashMap<>();
++        while(!stopped)try(DatagramSocket s=new DatagramSocket(PORT)){
+             socket=s;s.setBroadcast(true);s.setSoTimeout(750);
+             byte[] buf=new byte[384];
+             while(!stopped){
+@@ -83,21 +100,39 @@ final class Near implements AutoCloseable {
+                 if(x.length!=5||!x[0].equals("PL22")||pointsTo(x[1],id)||!x[1].matches("[a-f0-9]{32}")||!x[2].matches("pc|phone|tablet")||x[3].isEmpty()||x[3].length()>64||x[3].matches(".*[\\p{C}<>].*"))continue;
+                 String ip=a.getHostAddress();
+                 Peer old=peers.get(ip),p=new Peer(ip,x[3],x[2],x[1]);if(old==null&&peers.size()>=32)continue;
++                p.receipts=x[4].equals("H3")||(old!=null&&old.receipts&&p.beacon.equals(old.beacon)&&!x[4].equals("H"));
+                 peers.put(ip,p);
+                 if(old==null||!p.beacon.equals(old.beacon)||!p.name.equals(old.name)||!p.kind.equals(old.kind)){
+-                    events.changed();try{emit(a,"H");}catch(Exception ignored){}
++                    events.changed();try{emit(a,"H3");}catch(Exception ignored){}
++                }
++                String act=x[4];
++                if(act.equals("A")){waiting.remove("R:"+ip);continue;}
++                if(act.matches("A:[a-f0-9]{32}")){
++                    waiting.remove("R:"+ip,act.substring(2));
++                    waiting.remove("O:"+ip,act.substring(2));
++                    continue;
+                 }
+-                if(x[4].equals("A")||x[4].matches("[a-f0-9]{32}"))waiting.remove(ip);
+-                if(x[4].equals("R"))try{emit(a,"A");}catch(Exception ignored){}
+-                if(x[4].matches("R|[a-f0-9]{32}")){
+-                    String k=ip+"|"+(x[4].equals("R")?"request":"offer");
+-                    long received=System.nanoTime();
+-                    recent.values().removeIf(t->received-t>5500000000L);
+-                    if(recent.containsKey(k)||recent.size()>=64)continue;
+-                    recent.put(k,received);events.invite(p,x[4]);
++                if(!act.matches("(?:R|[a-f0-9]{32})(?::[a-f0-9]{32})?"))continue;
++                int sep=act.indexOf(':');
++                String key=sep<0?act:act.substring(0,sep);
++                if(!key.equals("R"))waiting.remove("R:"+ip);
++                String ack=sep<0?"A":"A"+act.substring(sep);
++                String k=ip+"|"+act;
++                long nowNs=System.nanoTime();
++                recent.values().removeIf(t->nowNs-t>6500000000L);
++                if(recent.containsKey(k)){
++                    try{emit(a,ack);}catch(Exception ignored){}
++                    continue;
+                 }
++                if(recent.size()>=64)continue;
++                events.invite(p,key,()->{
++                    recent.put(k,System.nanoTime());
++                    receipt(a,ack);
++                });
+             }
+-        }catch(Exception ignored){}finally{socket=null;}
++        }catch(Exception failure){
++            if(!stopped)try{Thread.sleep(750);}catch(InterruptedException interrupted){return;}
++        }finally{socket=null;}
+     }
+     static String guess(String n){String s=n.toLowerCase(Locale.ROOT);return s.matches(".*(pad|tab|планшет).*")?"tablet":s.matches(".*(desktop|laptop|windows|компьютер|ноутбук|пк).*")?"pc":"phone";}
+ }
+diff --git a/flowly-android/src/flowly/Release.java b/flowly-android/src/flowly/Release.java
+index e5f518a..de3b8e9 100644
+--- a/flowly-android/src/flowly/Release.java
++++ b/flowly-android/src/flowly/Release.java
+@@ -14,7 +14,7 @@ final class Release {
+             URL u=new URL(url);String host=u.getHost();
+             if(!u.getProtocol().equals("https")||!(host.equals("github.com")||host.equals("api.github.com")||host.endsWith(".githubusercontent.com")))throw new IOException();
+             HttpURLConnection c=(HttpURLConnection)u.openConnection();
+-            c.setRequestProperty("User-Agent","flowly/2.16.2");c.setInstanceFollowRedirects(false);
++            c.setRequestProperty("User-Agent","flowly/2.16.3");c.setInstanceFollowRedirects(false);
+             c.setUseCaches(false);c.setConnectTimeout(10000);c.setReadTimeout(25000);
+             int code=c.getResponseCode();
+             if(code==200)return c.getInputStream();
+@@ -62,7 +62,7 @@ final class Release {
+         return n;
+     }
+     static Release parse(String json,boolean pc)throws IOException{
+-        long best=number("2.16.2");Release found=null;
++        long best=number("2.16.3");Release found=null;
+         Pattern preview=Pattern.compile("\"(?:draft|prerelease)\"\\s*:\\s*true");
+         Pattern assets=Pattern.compile("\"assets\"\\s*:\\s*\\[");
+         for(String item:objects(json)){
+diff --git a/flowly-android/src/flowly/Session.java b/flowly-android/src/flowly/Session.java
+index 7096522..d1e4baa 100644
+--- a/flowly-android/src/flowly/Session.java
++++ b/flowly-android/src/flowly/Session.java
+@@ -386,7 +386,10 @@ final class Session {
+             expiry=SystemClock.elapsedRealtime()+VALID;
+             post(()->{change(Phase.OFFER);main.postDelayed(expiryCheck,VALID);});
+             if(trusted.isEmpty()&&pin.length()==32&&ui instanceof MainActivity){
+-                Near near=((MainActivity)ui).near;if(near!=null)near.send(manual,pin);
++                Near near=((MainActivity)ui).near;
++                if(near==null){fail("Откройте flowly и повторите приглашение.");return;}
++                near.offer(manual,pin,()->!closed&&active==this&&phase!=Phase.ASK&&!authenticated,
++                    ()->fail("Приглашение не доставлено. Откройте flowly на втором устройстве и повторите попытку."));
+             }
+             if(reverse)Lan.work("ready",()->Trusted.ready(this));
+             else if(!trusted.isEmpty())Lan.work("invite",()->Trusted.invite(this));
+@@ -525,7 +528,7 @@ final class Session {
+                 if(wired){fail("Проверьте код, кабель и разрешение отладки по USB.");return;}
+                 if(reverse){fail("Не удалось подключиться к выбранному устройству.");return;}
+                 if(nearby()){
+-                    fail("Устройство не ответило на приглашение. Обновите оба устройства до 2.6, откройте «flowly» и повторите запрос.");return;
++                    fail("Устройство не ответило на приглашение. Откройте flowly на обоих устройствах и повторите запрос.");return;
+                 }
+                 fail(badCode?"Код не подошёл или устарел. Проверьте шесть цифр на другом экране.":"Не удалось подключиться. Проверьте сеть и IP-адрес. Убедитесь, что на другом устройстве открыт код.");
+                 return;
+diff --git a/flowly-android/src/flowly/SoftFocus.java b/flowly-android/src/flowly/SoftFocus.java
+new file mode 100644
+index 0000000..08ebbee
+--- /dev/null
++++ b/flowly-android/src/flowly/SoftFocus.java
+@@ -0,0 +1,30 @@
++package ru.merwleem.flowly;
++
++/** Three separable box passes, clamped edges, opaque RGB. */
++final class SoftFocus {
++    private SoftFocus(){}
++    static void blur(int[] pixels,int w,int h,int radius){
++        int[] temp=new int[pixels.length];
++        for(int i=0;i<3;i++){
++            horizontal(pixels,temp,w,h,radius);
++            horizontal(temp,pixels,h,w,radius);
++        }
++    }
++    private static void horizontal(int[] in,int[] out,int w,int h,int r){
++        int span=2*r+1;
++        for(int y=0;y<h;y++){
++            int base=y*w,red=0,green=0,blue=0;
++            for(int j=-r;j<=r;j++){
++                int c=in[base+Math.min(w-1,Math.max(j,0))];
++                red+=c>>16&255;green+=c>>8&255;blue+=c&255;
++            }
++            for(int x=0;x<w;x++){
++                out[x*h+y]=0xff000000|(red/span<<16)|(green/span<<8)|blue/span;
++                int a=in[base+Math.max(0,x-r)],b=in[base+Math.min(w-1,x+r+1)];
++                red+=(b>>16&255)-(a>>16&255);
++                green+=(b>>8&255)-(a>>8&255);
++                blue+=(b&255)-(a&255);
++            }
++        }
++    }
++}
+diff --git a/flowly-android/src/flowly/Standby.java b/flowly-android/src/flowly/Standby.java
+index 511e012..313917d 100644
+--- a/flowly-android/src/flowly/Standby.java
++++ b/flowly-android/src/flowly/Standby.java
+@@ -68,23 +68,46 @@ public final class Standby extends Service {
+             android.widget.Toast.makeText(this,"Не удалось включить ожидание",android.widget.Toast.LENGTH_LONG).show();stopSelf();
+         });}
+     }
++    // Discovery is already active while the app is visible. A foreground-service
++    // notification may be unavailable, but the same signed challenge still works.
++    static void receiveForeground(MainActivity ui,DatagramPacket packet){
++        if(packet.getLength()!=60||!Lan.local(packet.getAddress()))return;
++        try{
++            byte[] data=Arrays.copyOf(packet.getData(),60);
++            String key=Trusted.verify(ui,data);
++            if(key==null)return;
++            String address=packet.getAddress().getHostAddress();
++            int port=packet.getPort();
++            Session.main.post(()->{
++                if(Session.ui!=ui||!ui.readyToWatch()||!ui.availableForInvite()||ui.near==null||
++                    !Trusted.store(ui).getBoolean("listen",true))return;
++                accept(ui,running,key,Arrays.copyOf(data,28),address,port);
++            });
++        }catch(Exception invalid){/* Ignore invalid discovery packets. */}
++    }
+     private void accept(String key,byte[] challenge,String ip,int port){
+-        if(stopped||running!=this||Trusted.name(this,key).isEmpty())return;
++        if(stopped||running!=this)return;
++        accept(this,this,key,challenge,ip,port);
++    }
++    private static void accept(Context context,Standby service,String key,byte[] challenge,String ip,int port){
++        if(Trusted.name(context,key).isEmpty())return;
++        if(Session.ui instanceof MainActivity&&!((MainActivity)Session.ui).availableForInvite())return;
++        long at=ByteBuffer.wrap(challenge).getLong(4);
++        if(at<=Trusted.store(context).getLong("last."+key,0))return;
+         if(Session.active!=null){
+             if(!Session.active.closed)return;
+             Session.active.dismiss();
+         }
+-        if(Session.ui instanceof MainActivity&&!((MainActivity)Session.ui).availableForInvite())return;
+-        long at=ByteBuffer.wrap(challenge).getLong(4);
+-        if(at<=Trusted.store(this).getLong("last."+key,0))return;
+-        Trusted.store(this).edit().putLong("last."+key,at).apply();
++        Trusted.store(context).edit().putLong("last."+key,at).apply();
+         boolean request=ByteBuffer.wrap(challenge).getInt()==Trusted.REQUEST;
+-        Session s=new Session(this,request,"",ip,History.prefs(this).getInt("quality",1));
++        Session s=new Session(context,request,"",ip,History.prefs(context).getInt("quality",1));
+         s.reverse=request;s.replyPort=port;
+-        s.trusted=key;s.nonce=challenge;s.peer=Trusted.name(this,key);
+-        s.monitor=!request&&Trusted.monitor(this,key)&&(!visible()||
++        s.trusted=key;s.nonce=challenge;s.peer=Trusted.name(context,key);
++        s.monitor=service!=null&&!request&&Trusted.monitor(context,key)&&(!visible()||
+             (Session.ui instanceof MainActivity&&((MainActivity)Session.ui).expecting(key)));
+-        pending=s;s.start();
++        if(service!=null)service.pending=s;
++        s.start();
++        if(!request&&!s.monitor&&visible())ViewerService.keep(s);
+     }
+     static void announce(Session s){
+         Standby service=running;
+diff --git a/flowly-android/src/flowly/Trusted.java b/flowly-android/src/flowly/Trusted.java
+index 5077a0d..7436e6f 100644
+--- a/flowly-android/src/flowly/Trusted.java
++++ b/flowly-android/src/flowly/Trusted.java
+@@ -94,6 +94,16 @@ final class Trusted {
+             targets.add(InetAddress.getByName("255.255.255.255"));
+             return targets;
+     }
++    private static void sendInvitation(DatagramSocket socket,Set<InetAddress> targets,byte[] data,Session s){
++        String saved=store(s.app).getString("ip."+s.trusted,"");
++        for(InetAddress target:targets){
++            try{socket.send(new DatagramPacket(data,data.length,target,PORT));}catch(IOException ignored){}
++            String ip=target.getHostAddress();
++            if(ip.equals(s.route)||ip.equals(saved))try{
++                socket.send(new DatagramPacket(data,data.length,target,Near.PORT));
++            }catch(IOException ignored){}
++        }
++    }
+     private static byte[] packet(Session s,int purpose)throws Exception{
+         return ByteBuffer.allocate(60).put(s.nonce).put(mac(s.trusted,(byte)purpose,s.nonce)).array();
+     }
+@@ -109,11 +119,7 @@ final class Trusted {
+                 long now=SystemClock.elapsedRealtime();
+                 if(now>=next){
+                     next=now+1200;
+-                    for(InetAddress target:targets)try{
+-                        socket.send(new DatagramPacket(request,request.length,target,PORT));
+-                        if(!s.route.isEmpty()&&target.getHostAddress().equals(s.route))
+-                            socket.send(new DatagramPacket(request,request.length,target,Near.PORT));
+-                    }catch(IOException ignored){}
++                    sendInvitation(socket,targets,request,s);
+                 }
+                 DatagramPacket reply=new DatagramPacket(new byte[61],61);
+                 try{socket.receive(reply);}catch(SocketTimeoutException timeout){continue;}
+@@ -140,7 +146,7 @@ final class Trusted {
+             Set<InetAddress> targets=destinations(s);
+             byte[] data=ByteBuffer.allocate(60).put(s.nonce).put(mac(s.trusted,(byte)1,s.nonce)).array();
+             for(int i=0;i<20&&!s.closed&&!s.joined;i++){
+-                for(InetAddress target:targets)try{socket.send(new DatagramPacket(data,data.length,target,PORT));}catch(Exception ignored){}
++                sendInvitation(socket,targets,data,s);
+                 SystemClock.sleep(1200);
+             }
+             if(!s.closed&&!s.joined)s.fail("Нет ответа. Включите ожидание на втором устройстве и проверьте общую сеть Wi-Fi.");
+diff --git a/flowly-android/tests/ReleaseCheck.java b/flowly-android/tests/ReleaseCheck.java
+index 7a3e0dc..4872730 100644
+--- a/flowly-android/tests/ReleaseCheck.java
++++ b/flowly-android/tests/ReleaseCheck.java
+@@ -6,12 +6,12 @@ public class ReleaseCheck {
+     }
+     public static void main(String[] args)throws Exception{
+         String exe="-Windows-x64-Setup.exe";
+-        String json="["+item("2.17","-stable.apk",false)+","+item("3.0","-stable.apk",true)+","+item("2.16.3",exe,false)+","+item("2.16.2",exe,false)+"]";
+-        if(!"2.16.3".equals(Release.parse(json,true).version)||!"2.17".equals(Release.parse(json,false).version))throw new AssertionError();
++        String json="["+item("2.17","-stable.apk",false)+","+item("3.0","-stable.apk",true)+","+item("2.16.4",exe,false)+","+item("2.16.3",exe,false)+"]";
++        if(!"2.16.4".equals(Release.parse(json,true).version)||!"2.17".equals(Release.parse(json,false).version))throw new AssertionError();
+         if(Release.parse(item("2.13","-stable.apk",false),false)!=null)throw new AssertionError();
+         if(Release.parse(item("2.17","-unsigned.apk",false),false)!=null)throw new AssertionError();
+         if(Release.parse(item("2.17",".apk",false),false)!=null)throw new AssertionError("Wrong Android package");
+-        if(Release.parse(item("2.16.2","-stable.apk",false),false)!=null)throw new AssertionError("Same version");
++        if(Release.parse(item("2.16.3","-stable.apk",false),false)!=null)throw new AssertionError("Same version");
+         System.out.println("Release selection OK");
+     }
+ }
+diff --git a/flowly-windows/README.txt b/flowly-windows/README.txt
+index f1d39ad..22a217b 100644
+--- a/flowly-windows/README.txt
++++ b/flowly-windows/README.txt
+@@ -1,4 +1,4 @@
+-flowly 2.16.2 для Windows x64
++flowly 2.16.3 для Windows x64
+ developed by merwleem :P · https://t.me/merwleem
+ 
+ Управление с планшета
+@@ -6,7 +6,7 @@ developed by merwleem :P · https://t.me/merwleem
+ В настройках задайте частоту и разрешение. При одном мониторе используется DXGI с резервным захватом GDI. Реальная частота зависит от компьютера, сети и принимающего устройства.
+ 
+ Установка
+-Запустите flowly-2.16.2-Windows-x64-Setup.exe на Windows 10 или 11 x64. Ярлыки появятся на рабочем столе и в меню «Пуск». Установка выполняется для текущего пользователя. Не запускайте с правами администратора. Удаление доступно через параметры приложений Windows. Установщик не подписан.
++Запустите flowly-2.16.3-Windows-x64-Setup.exe на Windows 10 или 11 x64. Ярлыки появятся на рабочем столе и в меню «Пуск». Установка выполняется для текущего пользователя. Не запускайте с правами администратора. Удаление доступно через параметры приложений Windows. Установщик не подписан.
+ 
+ Подключение
+ Подключите Windows и Android к одной доверенной сети Wi-Fi. Если Windows запросит сетевой доступ для встроенной Java, разрешите только в частной сети. Для передачи экрана используются TCP и UDP 42781, файлов 42791, доверенных приглашений UDP 42785. Не перенаправляйте эти порты в интернет.
+@@ -17,7 +17,7 @@ developed by merwleem :P · https://t.me/merwleem
+ 
+ Левая кнопка мыши выполняет касание, перетаскивание передаёт свайп. Колесо и стрелки прокручивают, ПКМ и Backspace возвращают назад, Home открывает главный экран телефона. F11 разворачивает окно, Esc возвращает панель. Ввод произвольного текста с физической клавиатуры не поддерживается протоколом 2.1.
+ 
+-Чтобы показать рабочий стол, на телефоне или планшете запросите экран ПК. Можно также создать код на ПК и ввести его на Android. В flowly 2.16.2 выберите «Повтор экрана» для повтора основного дисплея или «Второй монитор» для расширения рабочего стола. Подтвердите выбранный режим на ПК. Звук охватывает весь компьютер. Если разрешить управление, клавиатурные команды и клики действуют на весь ПК. Для остановки нажмите «Отключиться».
++Чтобы показать рабочий стол, на телефоне или планшете запросите экран ПК. Можно также создать код на ПК и ввести его на Android. В flowly 2.16.3 выберите «Повтор экрана» для повтора основного дисплея или «Второй монитор» для расширения рабочего стола. Подтвердите выбранный режим на ПК. Звук охватывает весь компьютер. Если разрешить управление, клавиатурные команды и клики действуют на весь ПК. Для остановки нажмите «Отключиться».
+ 
+ Второй монитор
+ Нажмите «Установить драйвер второго монитора» в конце установки или «Установить драйвер» в настройках. В комплекте подписанный пакет Virtual Display Driver 26.12.3 x64 от VirtualDrivers. Ссылка есть в настройках flowly и на https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest. Установка драйвера требует прав администратора. Оставьте один виртуальный дисплей. В параметрах дисплея Windows выберите «Расширить» и задайте удобное расположение и разрешение. Основным должен остаться физический экран. Перетащите окно на второй монитор или нажмите Win + Shift + стрелку в его сторону.
+diff --git a/flowly-windows/components.txt b/flowly-windows/components.txt
+index 960c01b..61831b9 100644
+--- a/flowly-windows/components.txt
++++ b/flowly-windows/components.txt
+@@ -1,4 +1,4 @@
+-flowly 2.16.2 • merwleem
++flowly 2.16.3 • merwleem
+ https://github.com/merwleem/flowly
+ Сторонние компоненты сохраняют лицензии своих авторов. В меню доступны тексты лицензий. Документы для отдельных модулей Java находятся в папке runtime/legal.
+ 
+diff --git a/flowly-windows/setup.nsi b/flowly-windows/setup.nsi
+index 028c787..bf69805 100644
+--- a/flowly-windows/setup.nsi
++++ b/flowly-windows/setup.nsi
+@@ -2,7 +2,7 @@ Unicode true
+ !include "LogicLib.nsh"
+ !include "x64.nsh"
+ Name "flowly"
+-OutFile "..\flowly-2.16.2-Windows-x64-Setup.exe"
++OutFile "..\flowly-2.16.3-Windows-x64-Setup.exe"
+ RequestExecutionLevel user
+ InstallDir "$LOCALAPPDATA\Programs\Pereliv"
+ SetCompressor /SOLID zlib
+@@ -42,7 +42,7 @@ Delete "$DESKTOP\Перелив.lnk"
+ CreateShortcut "$SMPROGRAMS\flowly.lnk" "$INSTDIR\flowly.exe"
+ CreateShortcut "$DESKTOP\flowly.lnk" "$INSTDIR\flowly.exe"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pereliv" "DisplayName" "flowly"
+-WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pereliv" "DisplayVersion" "2.16.2"
++WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pereliv" "DisplayVersion" "2.16.3"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pereliv" "DisplayIcon" "$INSTDIR\flowly.exe"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pereliv" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+ ${If} $0 == 2
+diff --git a/flowly-windows/src/flowly/About.java b/flowly-windows/src/flowly/About.java
+index f5b4f1c..62d4c49 100644
+--- a/flowly-windows/src/flowly/About.java
++++ b/flowly-windows/src/flowly/About.java
+@@ -15,7 +15,7 @@ final class About {
+         JDialog dialog=new JDialog(app,"О программе",true);
+         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+         JPanel box=App.card(App.surface);dialog.setContentPane(box);
+-        App.add(box,App.label("flowly 2.16.2  ·  Windows x64",25,App.INK),0);
++        App.add(box,App.label("flowly 2.16.3  ·  Windows x64",25,App.INK),0);
+         App.add(box,App.label("Разработчик — merwleem",15,App.FAINT),6);
+         LinkedHashMap<String,String> pages=new LinkedHashMap<>();
+         pages.put("Обзор и исходники","legal/components.txt");
+diff --git a/flowly-windows/src/flowly/App.java b/flowly-windows/src/flowly/App.java
+index 0945a31..7555079 100644
+--- a/flowly-windows/src/flowly/App.java
++++ b/flowly-windows/src/flowly/App.java
+@@ -102,11 +102,12 @@ public final class App extends JFrame {
+             start=System.nanoTime();p=0;direction=dir;timer.start();
+         }
+         java.awt.image.BufferedImage frost;
++        java.awt.image.BufferedImage outgoing;
+         long transitionStart;
+         boolean opening;
+         Expressive.Mascot landing;
+         void clearTransition(){
+-            fade.stop();frost=null;
++            fade.stop();frost=null;outgoing=null;
+             if(landing!=null){
+                 landing.inFlight=false;landing.repaint();landing=null;
+             }
+@@ -114,33 +115,56 @@ public final class App extends JFrame {
+         final Pulse fade=new Pulse(()->{
+             double duration=landing==null?.46:Farewell.END;
+             if(!isShowing()||(System.nanoTime()-transitionStart)*1e-9>=duration)clearTransition();
+-            repaint();return frost!=null;
++            else if(landing!=null&&System.nanoTime()>=transitionStart){
++                outgoing=null;frost=null;
++            }
++            repaint();return frost!=null||landing!=null;
+         });
+-        // Only sample the connection panel or home page, never the remote desktop.
+-        void transition(boolean connect,Expressive.Mascot target){
++        java.awt.image.BufferedImage snapshot(int max){
++            double scale=Math.min(1,max/(double)Math.max(getWidth(),getHeight()));
++            int w=Math.max(1,(int)Math.round(getWidth()*scale)),h=Math.max(1,(int)Math.round(getHeight()*scale));
++            var image=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
++            Graphics2D g=image.createGraphics();
++            g.setColor(BG);g.fillRect(0,0,w,h);
++            g.scale(w/(double)getWidth(),h/(double)getHeight());super.paintChildren(g);g.dispose();
++            return image;
++        }
++        void transition(boolean connect,Expressive.Mascot target,java.awt.image.BufferedImage last){
+             clearTransition();timer.stop();p=1;previous=null;
+             if(!pref.getBoolean("motion",true)||!isShowing()||getWidth()<2||getHeight()<2)return;
+             if(!connect&&target!=null&&target.isShowing()){
+                 landing=target;target.inFlight=true;
+             }
+-            int w=Math.max(8,Math.min(220,getWidth()/6)),h=Math.max(8,Math.min(180,getHeight()/6));
+-            var sample=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
+-            Graphics2D g=sample.createGraphics();
+-            g.setColor(BG);g.fillRect(0,0,w,h);
+-            g.scale(w/(double)getWidth(),h/(double)getHeight());super.paintChildren(g);g.dispose();
+-            float[] kernel={1/16f,4/16f,6/16f,4/16f,1/16f};
+-            for(int i=0;i<2;i++){
+-                var k=new java.awt.image.Kernel(i==0?5:1,i==0?1:5,kernel);
+-                sample=new java.awt.image.ConvolveOp(k,java.awt.image.ConvolveOp.EDGE_NO_OP,null).filter(sample,null);
+-            }
+-            opening=connect;frost=sample;transitionStart=System.nanoTime();
++            outgoing=landing==null?null:last;
++            var sample=outgoing!=null?outgoing:snapshot(600);
++            int w=sample.getWidth(),h=sample.getHeight();
++            double ratio=Math.min(1,600./Math.max(w,h));
++            w=Math.max(1,(int)(w*ratio));h=Math.max(1,(int)(h*ratio));
++            frost=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
++            Graphics2D brush=frost.createGraphics();
++            brush.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
++            brush.drawImage(sample,0,0,w,h,null);brush.dispose();
++            SoftFocus.blur(((java.awt.image.DataBufferInt)frost.getRaster().getDataBuffer()).getData(),w,h,Math.max(3,Math.max(w,h)/42));
++            opening=connect;transitionStart=System.nanoTime()+(outgoing!=null?510000000L:0L);
+             if(landing!=null)landing.start=transitionStart;
+             fade.start();
+         }
+         protected void paintChildren(Graphics graphics){
+-            if(frost==null){paintPage(graphics);return;}
++            if(frost==null&&landing==null){paintPage(graphics);return;}
+             super.paintChildren(graphics);
+             if(landing!=null){
++                double t=(System.nanoTime()-transitionStart)*1e-9;
++                if(outgoing!=null&&t<0){
++                    Graphics2D g=(Graphics2D)graphics.create();
++                    g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
++                    g.drawImage(outgoing,0,0,getWidth(),getHeight(),null);
++                    g.setComposite(AlphaComposite.SrcOver.derive(Farewell.ease(t,-.51,-.12)));
++                    g.drawImage(frost,0,0,getWidth(),getHeight(),null);
++                    g.setComposite(AlphaComposite.SrcOver.derive(Farewell.ease(t,-.49,0)));
++                    g.setColor(new Color(0x060d1f));g.fillRect(0,0,getWidth(),getHeight());g.dispose();
++                    return;
++                }
++                outgoing=null;
+                 if(landing.isShowing()){
+                     Point end=SwingUtilities.convertPoint(landing,0,0,this);
+                     paintFarewell(graphics,getWidth(),getHeight(),frost,end,landing.getWidth(),
+@@ -162,9 +186,7 @@ public final class App extends JFrame {
+             Graphics2D g=(Graphics2D)graphics.create();
+             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+             float reveal=Farewell.reveal(t),slide=Farewell.slide(t);
+-            int zoom=(int)(w*.035*(1-reveal));
+-            g.setComposite(AlphaComposite.SrcOver.derive(1-reveal));
+-            g.drawImage(sample,-zoom,-zoom,w+zoom*2,h+zoom*2,null);
++
+             g.setComposite(AlphaComposite.SrcOver.derive(Farewell.dim(t)));
+             g.setColor(new Color(0x060d1f));g.fillRect(0,0,w,h);
+             double size=Math.min(242,Math.min(w,h)*.54)*Farewell.zoom(t)*(1-slide)+slide*d;
+@@ -545,7 +567,7 @@ public final class App extends JFrame {
+     Flow recorded;
+     void active(Flow f){
+         if(recorded!=f){
+-            if(!f.files)((MotionPane)body).transition(true,null);
++            if(!f.files)((MotionPane)body).transition(true,null,null);
+             recorded=f;
+             if(pref.getBoolean("history",true)){
+                 String when=java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy   HH:mm"));
+@@ -611,12 +633,14 @@ public final class App extends JFrame {
+         boolean leaving=recorded!=null&&!recorded.files;
+         reaction="Файл передан".equals(msg)?1:
+             (leaving||msg.contains("отмен")||msg.equals("Отключено"))?2:4;
++        var last=leaving&&body.isShowing()&&pref.getBoolean("motion",true)&&
++            (getExtendedState()&ICONIFIED)==0?((MotionPane)body).snapshot(1440):null;
+         boolean fromFiles=job!=null&&job.files;
+-        canvas.release();canvas.frame=null;recorded=null;job=null;status.setText(msg);home(tab,fromFiles);
++        canvas.release();canvas.clearFrame();recorded=null;job=null;status.setText(msg);home(tab,fromFiles);
+         if(pendingUpdate!=null)SwingUtilities.invokeLater(this::offerUpdate);
+         if(leaving){
+             root.validate();
+-            ((MotionPane)body).transition(false,resultMark);
++            ((MotionPane)body).transition(false,resultMark,last);
+         }
+     }
+     void remember(){
+@@ -649,18 +673,24 @@ public final class App extends JFrame {
+             return null;
+         });
+     }
++    Device route(Device saved){
++        if(near!=null)for(Near.Peer p:near.peers.values())
++            if(Near.pointsTo(p.beacon,saved.id()))return saved.at(p.ip);
++        return saved;
++    }
+     void devices(){
+         JPanel page=card(surface);
+         if(near!=null)nearby(page,138);add(page,label("Доверенные устройства",26,INK),15);
+         add(page,label("При первом подключении нажмите «Доверять» на ПК и телефоне.",15,FAINT),7);
+         add(page,button(listening?"Прекратить ожидание":"Ждать приглашения",listening?LIME:SOFT,INK,this::standby),16);
+         add(page,label("Ожидание работает, пока приложение открыто. Для показа ПК потребуется ваше согласие.",14,FAINT),8);
+-        for(Device d:Net.devices()){
++        for(Device entry:Net.devices()){
++            Device d=route(entry);
+             JPanel savedDevice=card(SOFT);
+             add(savedDevice,deviceLabel(d.name()+(d.id().isEmpty()?"  ·  Старая привязка":""),d.kind().isEmpty()?pref.get("kind."+d.name(),Near.guess(d.name())):d.kind()),0);
+             JPanel buttons=row();
+-            buttons.add(button("Показать мой экран",PURPLE,onPrimary,()->begin(new Flow(this,true,false,null,"","",d,null,null))));
+-            buttons.add(button("Запросить экран",SOFT,INK,()->begin(new Flow(this,false,false,null,"","",d,null,null))));
++            buttons.add(button("Показать мой экран",PURPLE,onPrimary,()->begin(new Flow(this,true,false,null,"","",route(d),null,null))));
++            buttons.add(button("Запросить экран",SOFT,INK,()->begin(new Flow(this,false,false,null,"","",route(d),null,null))));
+             buttons.add(button("Забыть",RED,INK,()->{
+                 try{synchronized(Net.class){Files.deleteIfExists(d.file());}
+                     if(Net.devices().isEmpty()){listening=false;close(listener);}home(2);}catch(Exception e){status.setText("Ошибка удаления");}
+@@ -844,7 +874,7 @@ public final class App extends JFrame {
+             if(JOptionPane.showOptionDialog(this,new GlidePane(log),"История трансляций",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Закрыть","Очистить"},null)==1)pref.remove("recent");
+         }),8);
+         add(first,a,12);b=card(SOFT);
+-        add(b,label("Обновления · 2.16.2",21,INK),0);
++        add(b,label("Обновления · 2.16.3",21,INK),0);
+         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
+         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
+         add(b,label("О программе",20,INK),18);
+@@ -863,18 +893,18 @@ public final class App extends JFrame {
+                 DatagramSocket active=listener;
+                 if(active!=null&&!active.isClosed())trustedRequest(active,packet);
+             }
+-            public void invite(Near.Peer p,String key){SwingUtilities.invokeLater(()->{
+-                if(near==null||job!=null||asking||(medium==2&&tab==0))return;
++            public void invite(Near.Peer p,String key,Runnable shown){SwingUtilities.invokeLater(()->{
++                if(near==null||near.events!=this||job!=null||asking||(medium==2&&tab==0))return;
+                 if((getExtendedState()&ICONIFIED)!=0)setExtendedState(getExtendedState()&~ICONIFIED);
+                 setVisible(true);toFront();
+                 asking=true;boolean host=key.equals("R");
+                 boolean ok;
+-                try{ok=invitation(p,host);}finally{asking=false;}
++                try{ok=invitation(p,host,shown);}finally{asking=false;}
+                 if(ok)direct(p,host,key);
+             });}
+         });
+     }
+-    boolean invitation(Near.Peer peer,boolean host){
++    boolean invitation(Near.Peer peer,boolean host,Runnable shown){
+         JDialog dialog=new JDialog(this,"flowly",true);
+         dialog.setUndecorated(true);dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+         JPanel box=card(surface);dialog.setContentPane(box);
+@@ -893,6 +923,9 @@ public final class App extends JFrame {
+         try{dialog.setShape(new RoundRectangle2D.Double(0,0,dialog.getWidth(),dialog.getHeight(),48,48));}catch(UnsupportedOperationException ignored){}
+         dialog.setAlwaysOnTop(true);
+         javax.swing.Timer expiry=new javax.swing.Timer(30000,e->dialog.dispose());expiry.setRepeats(false);expiry.start();
++        dialog.addWindowListener(new WindowAdapter(){
++            @Override public void windowOpened(WindowEvent e){shown.run();}
++        });
+         try{dialog.setVisible(true);}finally{expiry.stop();}
+         return ok[0];
+     }
+diff --git a/flowly-windows/src/flowly/Farewell.java b/flowly-windows/src/flowly/Farewell.java
+index f4482f1..b9f2dcd 100644
+--- a/flowly-windows/src/flowly/Farewell.java
++++ b/flowly-windows/src/flowly/Farewell.java
+@@ -10,7 +10,7 @@ final class Farewell {
+     static float arrive(double t){return ease(t,.19,.56);}
+     static float slide(double t){return ease(t,1.19,END);}
+     static float reveal(double t){return ease(t,1.24,2.01);}
+-    static float dim(double t){return (.34f+.44f*ease(t,0,.4f))*(1-reveal(t));}
++    static float dim(double t){return 1-reveal(t);}
+     static float zoom(double t){
+         return .72f+.28f*arrive(t)+.055f*(ease(t,.29,.51)-ease(t,.51,.73));
+     }
+diff --git a/flowly-windows/src/flowly/Flow.java b/flowly-windows/src/flowly/Flow.java
+index 4d774b3..9e8c5c4 100644
+--- a/flowly-windows/src/flowly/Flow.java
++++ b/flowly-windows/src/flowly/Flow.java
+@@ -141,7 +141,7 @@ final class Flow {
+                     link.tls.setSoTimeout(25000);
+                     media.receive();
+                 }
+-            }catch(Exception e){if(!closed)stop(wired&&link==null?"Проверьте код USB и повторите подключение.":link==null?(code.length()==32?"Нет связи. Обновите оба устройства до 2.6 и повторите приглашение.":"Нет подключения. Проверьте код, сеть и брандмауэр."):"Передача прервана. Проверьте соединение и формат медиа.");}
++            }catch(Exception e){if(!closed)stop(wired&&link==null?"Проверьте код USB и повторите подключение.":link==null?(code.length()==32?"Нет связи. Откройте flowly на обоих устройствах и повторите приглашение.":"Нет подключения. Проверьте код, сеть и брандмауэр."):"Передача прервана. Проверьте соединение и формат медиа.");}
+             finally{
+                 close(server);close(udp);close(socket);if(process!=null)process.destroyForcibly();
+                 if(display!=null)display.close();
+@@ -190,7 +190,7 @@ final class Flow {
+         server=new ServerSocket();server.setReuseAddress(true);server.bind(new InetSocketAddress(port));server.setSoTimeout(1000);
+         if(trusted==null){
+             try{udp=new DatagramSocket(port);work(()->respond(udp));}catch(IOException ignored){}
+-            if(code.length()==32&&ui.near!=null){ui.near.send(ip,code);status("Приглашение отправлено");}else status("Введите код на другом устройстве");
++            if(code.length()==32&&ui.near!=null){ui.near.offer(ip,code,()->!closed&&link==null,()->stop("Приглашение не доставлено. Откройте flowly на втором устройстве и повторите попытку."));status("Приглашение отправлено");}else status("Введите код на другом устройстве");
+         }else{
+             udp=new DatagramSocket();
+             work(()->{
+diff --git a/flowly-windows/src/flowly/Near.java b/flowly-windows/src/flowly/Near.java
+index 6e732e2..39cd898 100644
+--- a/flowly-windows/src/flowly/Near.java
++++ b/flowly-windows/src/flowly/Near.java
+@@ -9,9 +9,14 @@ final class Near implements AutoCloseable {
+     static final class Peer {
+         final String ip,name,kind,beacon;
+         long seen;
++        boolean receipts;
+         Peer(String i,String n,String k,String b){beacon=b;ip=i;name=n;kind=k;seen=System.nanoTime();}
+     }
+-    interface Events {void changed();void invite(Peer p,String token);default void trusted(DatagramPacket d){}}
++    interface Events {
++        void changed();
++        void invite(Peer p,String token,Runnable shown);
++        default void trusted(DatagramPacket d){}
++    }
+     final Map<String,Peer> peers=new ConcurrentHashMap<>();
+     final String id,kind,name;
+     final Events events;
+@@ -33,20 +38,31 @@ final class Near implements AutoCloseable {
+     public void close(){stopped=true;DatagramSocket s=socket;if(s!=null)s.close();}
+     final Map<String,String> waiting=new ConcurrentHashMap<>();
+     void request(String ip,Runnable timeout){
+-        String id=token();
+-        if(waiting.putIfAbsent(ip,id)!=null)return;
++        deliver(ip,"R",()->true,timeout);
++    }
++    void offer(String ip,String key,java.util.function.BooleanSupplier active,Runnable timeout){
++        deliver(ip,key,active,timeout);
++    }
++    // A receipt confirms that the UI displayed the dialog, never consent to connect.
++    private void deliver(String ip,String action,java.util.function.BooleanSupplier active,Runnable timeout){
++        Peer peer=peers.get(ip);
++        boolean modern=peer!=null&&peer.receipts;
++        String ticket=token(),payload=modern?action+":"+ticket:action;
++        boolean request=action.equals("R");
++        String slot=(request?"R:":"O:")+ip;
++        waiting.put(slot,ticket);
+         run(()->{
+             try{
+-                for(int i=0;i<10&&!stopped&&id.equals(waiting.get(ip));i++){
+-                    try{emit(InetAddress.getByName(ip),"R");}catch(Exception ignored){}
+-                    Thread.sleep(500);
++                for(int i=0;i<12&&!stopped&&active.getAsBoolean()&&ticket.equals(waiting.get(slot));i++){
++                    try{emit(InetAddress.getByName(ip),payload);}catch(Exception ignored){}
++                    Thread.sleep(450);
+                 }
+-            }catch(InterruptedException ignored){}
+-            if(waiting.remove(ip,id)&&!stopped)timeout.run();
++            }catch(InterruptedException ignored){Thread.currentThread().interrupt();}
++            if(waiting.remove(slot,ticket)&&!stopped&&active.getAsBoolean()&&(modern||request))timeout.run();
+         });
+     }
+-    void send(String ip,String data){
+-        run(()->{for(int i=0;i<3&&!stopped;i++)try{emit(InetAddress.getByName(ip),data);Thread.sleep(260);}catch(Exception ignored){}});
++    void receipt(InetAddress dst,String reply){
++        run(()->{try{if(!stopped)emit(dst,reply);}catch(Exception ignored){}});
+     }
+     void emit(InetAddress dst,String action)throws Exception{
+         byte[] b=("PL22|"+hint(id,day())+"|"+kind+"|"+name+"|"+action).getBytes(StandardCharsets.UTF_8);
+@@ -57,11 +73,12 @@ final class Near implements AutoCloseable {
+         for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces()))
+             if(n.isUp()&&!n.isLoopback())for(InterfaceAddress a:n.getInterfaceAddresses())
+                 if(a.getBroadcast()!=null&&a.getAddress().isSiteLocalAddress())dst.add(a.getBroadcast());
+-        for(InetAddress a:dst)try{emit(a,"H");}catch(Exception ignored){}
++        for(InetAddress a:dst)try{emit(a,"H3");}catch(Exception ignored){}
+     }
+     void listen(){
+-        long next=0;Map<String,Long> recent=new HashMap<>();
+-        try(DatagramSocket s=new DatagramSocket(PORT)){
++        long next=0;
++        Map<String,Long> recent=new ConcurrentHashMap<>();
++        while(!stopped)try(DatagramSocket s=new DatagramSocket(PORT)){
+             socket=s;s.setBroadcast(true);s.setSoTimeout(750);
+             byte[] buf=new byte[384];
+             while(!stopped){
+@@ -83,21 +100,39 @@ final class Near implements AutoCloseable {
+                 if(x.length!=5||!x[0].equals("PL22")||pointsTo(x[1],id)||!x[1].matches("[a-f0-9]{32}")||!x[2].matches("pc|phone|tablet")||x[3].isEmpty()||x[3].length()>64||x[3].matches(".*[\\p{C}<>].*"))continue;
+                 String ip=a.getHostAddress();
+                 Peer old=peers.get(ip),p=new Peer(ip,x[3],x[2],x[1]);if(old==null&&peers.size()>=32)continue;
++                p.receipts=x[4].equals("H3")||(old!=null&&old.receipts&&p.beacon.equals(old.beacon)&&!x[4].equals("H"));
+                 peers.put(ip,p);
+                 if(old==null||!p.beacon.equals(old.beacon)||!p.name.equals(old.name)||!p.kind.equals(old.kind)){
+-                    events.changed();try{emit(a,"H");}catch(Exception ignored){}
++                    events.changed();try{emit(a,"H3");}catch(Exception ignored){}
++                }
++                String act=x[4];
++                if(act.equals("A")){waiting.remove("R:"+ip);continue;}
++                if(act.matches("A:[a-f0-9]{32}")){
++                    waiting.remove("R:"+ip,act.substring(2));
++                    waiting.remove("O:"+ip,act.substring(2));
++                    continue;
+                 }
+-                if(x[4].equals("A")||x[4].matches("[a-f0-9]{32}"))waiting.remove(ip);
+-                if(x[4].equals("R"))try{emit(a,"A");}catch(Exception ignored){}
+-                if(x[4].matches("R|[a-f0-9]{32}")){
+-                    String k=ip+"|"+(x[4].equals("R")?"request":"offer");
+-                    long received=System.nanoTime();
+-                    recent.values().removeIf(t->received-t>5500000000L);
+-                    if(recent.containsKey(k)||recent.size()>=64)continue;
+-                    recent.put(k,received);events.invite(p,x[4]);
++                if(!act.matches("(?:R|[a-f0-9]{32})(?::[a-f0-9]{32})?"))continue;
++                int sep=act.indexOf(':');
++                String key=sep<0?act:act.substring(0,sep);
++                if(!key.equals("R"))waiting.remove("R:"+ip);
++                String ack=sep<0?"A":"A"+act.substring(sep);
++                String k=ip+"|"+act;
++                long nowNs=System.nanoTime();
++                recent.values().removeIf(t->nowNs-t>6500000000L);
++                if(recent.containsKey(k)){
++                    try{emit(a,ack);}catch(Exception ignored){}
++                    continue;
+                 }
++                if(recent.size()>=64)continue;
++                events.invite(p,key,()->{
++                    recent.put(k,System.nanoTime());
++                    receipt(a,ack);
++                });
+             }
+-        }catch(Exception ignored){}finally{socket=null;}
++        }catch(Exception failure){
++            if(!stopped)try{Thread.sleep(750);}catch(InterruptedException interrupted){return;}
++        }finally{socket=null;}
+     }
+     static String guess(String n){String s=n.toLowerCase(Locale.ROOT);return s.matches(".*(pad|tab|планшет).*")?"tablet":s.matches(".*(desktop|laptop|windows|компьютер|ноутбук|пк).*")?"pc":"phone";}
+ }
+diff --git a/flowly-windows/src/flowly/Net.java b/flowly-windows/src/flowly/Net.java
+index 6448d3c..e9585cf 100644
+--- a/flowly-windows/src/flowly/Net.java
++++ b/flowly-windows/src/flowly/Net.java
+@@ -45,7 +45,12 @@ final class Net {
+         for(var a:adapters())if(a.getBroadcast()!=null)dst.add(a.getBroadcast());
+         dst.add(InetAddress.getByName("255.255.255.255"));
+         socket.setBroadcast(true);
+-        for(var a:dst)try{socket.send(new DatagramPacket(data,data.length,a,port));}catch(IOException ignored){}
++        for(var a:dst){
++            try{socket.send(new DatagramPacket(data,data.length,a,port));}catch(IOException ignored){}
++            if(port==TRUST&&a.getHostAddress().equals(direct))try{
++                socket.send(new DatagramPacket(data,data.length,a,Near.PORT));
++            }catch(IOException ignored){}
++        }
+     }
+     static void respond(DatagramSocket socket){
+         try{
+diff --git a/flowly-windows/src/flowly/Release.java b/flowly-windows/src/flowly/Release.java
+index d0ebb31..41499a8 100644
+--- a/flowly-windows/src/flowly/Release.java
++++ b/flowly-windows/src/flowly/Release.java
+@@ -14,7 +14,7 @@ final class Release {
+             URL u=new URL(url);String host=u.getHost();
+             if(!u.getProtocol().equals("https")||!(host.equals("github.com")||host.equals("api.github.com")||host.endsWith(".githubusercontent.com")))throw new IOException();
+             HttpURLConnection c=(HttpURLConnection)u.openConnection();
+-            c.setRequestProperty("User-Agent","flowly/2.16.2");c.setInstanceFollowRedirects(false);
++            c.setRequestProperty("User-Agent","flowly/2.16.3");c.setInstanceFollowRedirects(false);
+             c.setUseCaches(false);c.setConnectTimeout(10000);c.setReadTimeout(25000);
+             int code=c.getResponseCode();
+             if(code==200)return c.getInputStream();
+@@ -62,7 +62,7 @@ final class Release {
+         return n;
+     }
+     static Release parse(String json,boolean pc)throws IOException{
+-        long best=number("2.16.2");Release found=null;
++        long best=number("2.16.3");Release found=null;
+         Pattern preview=Pattern.compile("\"(?:draft|prerelease)\"\\s*:\\s*true");
+         Pattern assets=Pattern.compile("\"assets\"\\s*:\\s*\\[");
+         for(String item:objects(json)){
+diff --git a/flowly-windows/src/flowly/Screen.java b/flowly-windows/src/flowly/Screen.java
+index d150e17..1812e84 100644
+--- a/flowly-windows/src/flowly/Screen.java
++++ b/flowly-windows/src/flowly/Screen.java
+@@ -44,6 +44,7 @@ final class Screen extends JPanel {
+         Flow f=app.job;if(!held||f==null||f.grant==0){release();return;}
+         long now=System.currentTimeMillis();f.touch(Touch.MOVE,(int)Math.min(24,Math.max(1,now-last)),x,y);last=now;
+     }
++    void clearFrame(){frame=null;lastPainted=null;}
+     void release(){
+         if(held&&app.job!=null)app.job.touch(Touch.UP,8,x,y);
+         held=false;refresh.stop();
+diff --git a/flowly-windows/src/flowly/Setup.java b/flowly-windows/src/flowly/Setup.java
+index 9b59d33..a818693 100644
+--- a/flowly-windows/src/flowly/Setup.java
++++ b/flowly-windows/src/flowly/Setup.java
+@@ -9,7 +9,7 @@ import java.util.ArrayList;
+ import static ru.pereliv.flow.App.*;
+ 
+ public final class Setup {
+-    final JFrame window=new JFrame("flowly  ·  2.16.2");
++    final JFrame window=new JFrame("flowly  ·  2.16.3");
+     final JPanel root=new JPanel(new BorderLayout(0,12));
+     final Path dest;
+     final boolean uninstall;
+@@ -27,7 +27,7 @@ public final class Setup {
+         root.removeAll();busy=step==1;
+         MotionPane pane=new MotionPane();pane.setOpaque(false);root.add(pane);
+         JPanel box=card(surface);pane.add(box);
+-        JLabel brand=label("  flowly    /    2.16.2",16,INK);
++        JLabel brand=label("  flowly    /    2.16.3",16,INK);
+         brand.setIcon(bunnyIcon(36));App.add(box,brand,0);
+         JPanel art=card(SOFT);pad(art,0,0);
+         Artwork picture=new Artwork(step==1);
+diff --git a/flowly-windows/src/flowly/SoftFocus.java b/flowly-windows/src/flowly/SoftFocus.java
+new file mode 100644
+index 0000000..fd5fd2c
+--- /dev/null
++++ b/flowly-windows/src/flowly/SoftFocus.java
+@@ -0,0 +1,30 @@
++package ru.pereliv.flow;
++
++/** Three separable box passes, clamped edges, opaque RGB. */
++final class SoftFocus {
++    private SoftFocus(){}
++    static void blur(int[] pixels,int w,int h,int radius){
++        int[] temp=new int[pixels.length];
++        for(int i=0;i<3;i++){
++            horizontal(pixels,temp,w,h,radius);
++            horizontal(temp,pixels,h,w,radius);
++        }
++    }
++    private static void horizontal(int[] in,int[] out,int w,int h,int r){
++        int span=2*r+1;
++        for(int y=0;y<h;y++){
++            int base=y*w,red=0,green=0,blue=0;
++            for(int j=-r;j<=r;j++){
++                int c=in[base+Math.min(w-1,Math.max(j,0))];
++                red+=c>>16&255;green+=c>>8&255;blue+=c&255;
++            }
++            for(int x=0;x<w;x++){
++                out[x*h+y]=0xff000000|(red/span<<16)|(green/span<<8)|blue/span;
++                int a=in[base+Math.max(0,x-r)],b=in[base+Math.min(w-1,x+r+1)];
++                red+=(b>>16&255)-(a>>16&255);
++                green+=(b>>8&255)-(a>>8&255);
++                blue+=(b&255)-(a&255);
++            }
++        }
++    }
++}
+diff --git a/flowly-windows/src/flowly/Welcome.java b/flowly-windows/src/flowly/Welcome.java
+index 9e9e688..2c3fc3f 100644
+--- a/flowly-windows/src/flowly/Welcome.java
++++ b/flowly-windows/src/flowly/Welcome.java
+@@ -6,7 +6,7 @@ import java.awt.event.*;
+ import static ru.pereliv.flow.App.*;
+ 
+ final class Welcome extends JComponent {
+-    static final String VERSION="2.16.2";
++    static final String VERSION="2.16.3";
+     final App app;
+     final JLabel target;
+     long start;
+diff --git a/flowly-windows/tests/Check23.java b/flowly-windows/tests/Check23.java
+index 630d6a0..0f01128 100644
+--- a/flowly-windows/tests/Check23.java
++++ b/flowly-windows/tests/Check23.java
+@@ -12,7 +12,7 @@ public class Check23 {
+         CountDownLatch invite=new CountDownLatch(1);
+         try(Near n=new Near(Near.token(),"WinTest","pc",new Near.Events(){
+             public void changed(){}
+-            public void invite(Near.Peer p,String key){if(key.equals("R")&&p.name.equals("TestTablet"))invite.countDown();}
++            public void invite(Near.Peer p,String key,Runnable shown){shown.run();if(key.equals("R")&&p.name.equals("TestTablet"))invite.countDown();}
+         })){
+             for(int i=0;i<50&&n.socket==null;i++)Thread.sleep(50);
+             if(n.socket==null)throw new AssertionError("UDP bind failed");
+diff --git a/flowly-windows/tests/ReleaseCheck.java b/flowly-windows/tests/ReleaseCheck.java
+index cf28a00..b55397b 100644
+--- a/flowly-windows/tests/ReleaseCheck.java
++++ b/flowly-windows/tests/ReleaseCheck.java
+@@ -6,12 +6,12 @@ public class ReleaseCheck {
+     }
+     public static void main(String[] args)throws Exception{
+         String exe="-Windows-x64-Setup.exe";
+-        String json="["+item("2.17","-stable.apk",false)+","+item("3.0","-stable.apk",true)+","+item("2.16.3",exe,false)+","+item("2.16.2",exe,false)+"]";
+-        if(!"2.16.3".equals(Release.parse(json,true).version)||!"2.17".equals(Release.parse(json,false).version))throw new AssertionError();
++        String json="["+item("2.17","-stable.apk",false)+","+item("3.0","-stable.apk",true)+","+item("2.16.4",exe,false)+","+item("2.16.3",exe,false)+"]";
++        if(!"2.16.4".equals(Release.parse(json,true).version)||!"2.17".equals(Release.parse(json,false).version))throw new AssertionError();
+         if(Release.parse(item("2.13","-stable.apk",false),false)!=null)throw new AssertionError();
+         if(Release.parse(item("2.17","-unsigned.apk",false),false)!=null)throw new AssertionError();
+         if(Release.parse(item("2.17",".apk",false),false)!=null)throw new AssertionError("Wrong Android package");
+-        if(Release.parse(item("2.16.2","-stable.apk",false),false)!=null)throw new AssertionError("Same version");
++        if(Release.parse(item("2.16.3","-stable.apk",false),false)!=null)throw new AssertionError("Same version");
+         System.out.println("Release selection OK");
+     }
+ }
+diff --git a/flowly-windows/tests/ServerCheck.java b/flowly-windows/tests/ServerCheck.java
+index e0fdd85..dcfbec6 100644
+--- a/flowly-windows/tests/ServerCheck.java
++++ b/flowly-windows/tests/ServerCheck.java
+@@ -38,7 +38,7 @@ public class ServerCheck {
+   if(GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices().length!=1)throw new AssertionError("Not primary only");
+   InetAddress local=Net.adapters().stream().map(InterfaceAddress::getAddress).findFirst().orElseThrow();
+   SwingUtilities.invokeAndWait(()->{
+-   App.pref.putBoolean("updates",false);App.pref.putBoolean("motion",true);App.pref.put("vddOutput","obsolete-device");App.pref.put("bunnyTour","2.16.2");App.pref.putBoolean("near",false);
++   App.pref.putBoolean("updates",false);App.pref.putBoolean("motion",true);App.pref.put("vddOutput","obsolete-device");App.pref.put("bunnyTour","2.16.3");App.pref.putBoolean("near",false);
+    App.appearance();app=new App();app.audio.setSelected(false);
+    f=new Flow(app,true,false,null,"","",null,null,null);app.begin(f);
+    new javax.swing.Timer(160,e->{

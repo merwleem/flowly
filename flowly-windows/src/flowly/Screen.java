@@ -8,6 +8,8 @@ import java.awt.image.BufferedImage;
 final class Screen extends JPanel {
     final App app;
     volatile BufferedImage frame;
+    long painted;
+    private BufferedImage lastPainted;
     boolean held;
     float x,y;
     int sizing=App.pref.getInt("screenFit",0);
@@ -28,7 +30,10 @@ final class Screen extends JPanel {
         Flow current=app.job;
         if(frame!=null)((Graphics2D)g).setRenderingHint(RenderingHints.KEY_INTERPOLATION,
             current!=null&&current.media.fast?RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR:RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        g.drawImage(frame,r.x,r.y,r.width,r.height,null);
+        BufferedImage currentFrame=frame;
+        if(currentFrame!=null&&currentFrame!=lastPainted)painted++;
+        lastPainted=currentFrame;
+        g.drawImage(currentFrame,r.x,r.y,r.width,r.height,null);
     }
     void position(MouseEvent e){
         Rectangle r=area();if(r.isEmpty())return;

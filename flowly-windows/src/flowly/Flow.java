@@ -136,7 +136,7 @@ final class Flow {
                 }else{
                     if(trusted!=null)link.signal(Link.WAIT);
                     check(link.in.readUnsignedByte()==Link.WAIT);
-                    work(()->{try{while(!closed){link.signal(Link.PING);Thread.sleep(1800);}}catch(Exception e){stop("Связь прервалась");}});
+                    work(()->{try{while(!closed){link.ping();Thread.sleep(1800);}}catch(Exception e){stop("Связь прервалась");}});
                     status("Разрешите показ экрана на «"+peer+"»");
                     link.tls.setSoTimeout(25000);
                     media.receive();

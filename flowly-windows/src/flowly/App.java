@@ -18,7 +18,7 @@ import static ru.pereliv.flow.Net.*;
 public final class App extends JFrame {
     static Color BG=new Color(0xf7f5ff),INK=new Color(0x261e3c),FAINT=new Color(0x6a627e),PURPLE=new Color(0x5641bd),SOFT=new Color(0xe9e3ff),LIME=new Color(0xd1f690),WHITE=Color.WHITE,RED=new Color(0xffddd8);
     final Screen canvas=new Screen(this);
-    final JCheckBox audio=new JCheckBox("Передавать звук компьютера");
+    final JCheckBox audio=new Expressive.Switch("Передавать звук компьютера",false);
     final JLabel status=label("Выберите способ подключения",14,FAINT);
     final JTextField pin=new JTextField(),ip=new JTextField();
     final JPanel root=new JPanel(new BorderLayout()),body=new MotionPane(),bar=row();
@@ -79,11 +79,21 @@ public final class App extends JFrame {
     }
     static final class MotionPane extends JPanel {
         long start;
+        java.awt.image.BufferedImage previous;
+        void rememberPage(){
+            previous=null;
+            if(!isShowing()||!pref.getBoolean("motion",true)||getWidth()<1||getHeight()<1)return;
+            int w=Math.min(1536,getWidth()),h=Math.min(1024,getHeight());
+            previous=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            Graphics2D g=previous.createGraphics();
+            g.scale(w/(double)getWidth(),h/(double)getHeight());g.setColor(BG);
+            g.fillRect(0,0,getWidth(),getHeight());super.paintChildren(g);g.dispose();
+        }
         int direction;
         double p=1;
         final Pulse timer=new Pulse(()->{
             p=Math.min(1,(System.nanoTime()-start)/360000000.);
-            repaint();return p<1;
+            if(p>=1)previous=null;repaint();return p<1;
         });
         MotionPane(){super(new BorderLayout());}
         void enter(int dir){
@@ -130,10 +140,14 @@ public final class App extends JFrame {
         private void paintPage(Graphics graphics){
             if(p>=1){super.paintChildren(graphics);return;}
             Graphics2D g=(Graphics2D)graphics.create();double k=Math.pow(1-p,3);
+            if(previous!=null){
+                g.setComposite(AlphaComposite.SrcOver.derive((float)k));
+                g.drawImage(previous,(int)(-direction*55*(1-k)),0,getWidth(),getHeight(),null);
+            }
             double spring=Math.exp(-5*p)*Math.cos(8*p)*(1-p);
             double scale=1-.032*spring;
             g.translate(direction*36*spring+getWidth()*(1-scale)/2,10*spring+getHeight()*(1-scale)/2);
-            g.scale(scale,scale);g.setComposite(AlphaComposite.SrcOver.derive((float)(1-.62*k)));
+            g.scale(scale,scale);g.setComposite(AlphaComposite.SrcOver.derive((float)(1-(previous==null?.62:1)*k)));
             super.paintChildren(g);g.dispose();
         }
     }
@@ -164,7 +178,13 @@ public final class App extends JFrame {
     static JPanel card(Color color){
         JPanel p=new JPanel(){protected void paintComponent(Graphics g){
             Graphics2D a=(Graphics2D)g.create();a.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
-            a.setColor(color);a.fillRoundRect(0,0,getWidth(),getHeight(),48,48);a.dispose();
+            a.setColor(color);a.fillRoundRect(0,0,getWidth(),getHeight(),64,64);
+            if(getHeight()>215&&color==SOFT){
+                a.clip(new RoundRectangle2D.Double(0,0,getWidth(),getHeight(),64,64));
+                Artwork.bloom(a,mix(color,PURPLE,7),getWidth()-6,getHeight()-26,86,12,.1);
+                Artwork.star(a,getWidth()-74,getHeight()-103,13,mix(color,PURPLE,13));
+            }
+            a.dispose();
         }};
         p.setOpaque(false);p.setLayout(new BoxLayout(p,BoxLayout.Y_AXIS));pad(p,24,26);return p;
     }
@@ -201,6 +221,8 @@ public final class App extends JFrame {
         return choice[0];
     }
     JLabel brand;
+    final Expressive.Navigation navStrip=new Expressive.Navigation(this);
+    int reaction;
     App(){
         super("flowly");setIconImage(new ImageIcon("mark.png").getImage());
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
@@ -222,7 +244,7 @@ public final class App extends JFrame {
         ip.putClientProperty("JTextField.placeholderText","IP устройства · необязательно");ip.setMargin(new Insets(10,14,10,14));
         usbCode.addActionListener(e->usbConnect());pin.addActionListener(e->join());ip.addActionListener(e->join());
         audio.setOpaque(false);audio.setFont(font(14,false));
-        styleInputs();setMinimumSize(new Dimension(825,630));setSize(978,728);setLocationRelativeTo(null);
+        styleInputs();setMinimumSize(new Dimension(848,654));setSize(1040,752);setLocationRelativeTo(null);
         audio.setSelected(pref.getBoolean("audio",false));
         audio.addActionListener(e->pref.putBoolean("audio",audio.isSelected()));
         discover();home(0);setVisible(true);
@@ -298,15 +320,19 @@ public final class App extends JFrame {
     void connection(JPanel a,JPanel b){
         boolean usb=medium==2;
         String heading=medium==0?"Как подключиться?":usb?"Отладка по USB":role==0?"Что хотите сделать?":role==1?"Запросить экран":"Показать свой экран";
-        add(a,label(heading,25,INK),0);
+        add(a,label(heading,27,INK),0);
         add(a,usb?new UsbGuide():new Artwork(false),10);
         if(medium!=0)add(a,button("Назад",surface,INK,()->step(role==0?0:1,0)),12);
         if(medium==0){
-            add(b,label("Способ подключения",23,INK),6);
-            add(b,button("Беспроводное",PURPLE,onPrimary,()->step(1,0)),22);
-            add(b,label("Устройства в одной сети",15,FAINT),7);
-            add(b,button("Кабель",SOFT,INK,()->step(2,0)),20);
-            add(b,label("Кабель USB и отладка Android",15,FAINT),7);
+            add(a,label("Один экран на двоих",23,INK),24);
+            add(a,label("Покажите рабочий стол или подключите",15,FAINT),9);
+            add(a,label("планшет как второй монитор.",15,FAINT),4);
+            add(b,label("Подключение",26,INK),2);
+            add(b,label("Откройте flowly на обоих устройствах",15,FAINT),8);
+            add(b,Expressive.choice("По Wi-Fi","В одной сети",false,()->step(1,0)),24);
+            add(b,Expressive.choice("Кабель USB","С отладкой Android",true,()->step(2,0)),12);
+            JButton devices=button("Мои устройства",mix(surface,SOFT,45),INK,()->home(2));
+            devices.setIcon(Artwork.tab(2));devices.setIconTextGap(10);add(b,devices,20);
         }else if(usb){
             add(a,audio,10);
             add(a,label("На Android откройте «Для разработчиков».",14,FAINT),12);
@@ -355,21 +381,26 @@ public final class App extends JFrame {
     void home(int page){
         cableTimer.stop();if(medium!=2||page!=0)manualCable=false;
         usbEpoch++;usbBusy=false;usbCode.setText("");
-        ((MotionPane)body).enter(page>=tab?1:-1);nearList=null;tab=page;if((medium==2&&page==0)||near==null)discover();body.removeAll();pin.setText("");
+        MotionPane pane=(MotionPane)body;
+        if(navStrip.isShowing()&&job==null)pane.rememberPage();else pane.previous=null;
+        pane.enter(page>=tab?1:-1);nearList=null;tab=page;if((medium==2&&page==0)||near==null)discover();body.removeAll();pin.setText("");
         JPanel top=new JPanel(new BorderLayout());top.setOpaque(false);pad(top,14,24);
         brand=label(" flowly",25,INK);
         brand.setToolTipText("Показать подсказки");
         brand.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         brand.addMouseListener(new MouseAdapter(){public void mouseClicked(MouseEvent e){if(job==null)Welcome.guide(App.this);}});
         brand.setIcon(bunnyIcon(42));top.add(brand,BorderLayout.WEST);
-        JPanel tabs=row();String[] names={"Экран","Файлы","Устройства","Настройки"};
-        for(int i=0;i<names.length;i++){
-            int j=i;JButton nav=button(j==page?names[j]:"",j==page?PURPLE:SOFT,j==page?onPrimary:INK,()->{if(tab!=j)home(j);});
-            nav.setToolTipText(names[i]);nav.getAccessibleContext().setAccessibleName(names[i]);
-            nav.setIcon(Artwork.tab(j));nav.setIconTextGap(9);nav.setMargin(new Insets(9,j==page?18:12,9,j==page?18:12));
-            tabs.add(nav);
+        navStrip.select(page);
+        top.add(navStrip,BorderLayout.EAST);body.add(top,BorderLayout.NORTH);
+        if(reaction!=0){
+            int mood=reaction;reaction=0;
+            JPanel group=row();group.add(new Expressive.Mascot(mood,48));group.add(label("flowly",25,INK));
+            top.remove(brand);top.add(group,BorderLayout.WEST);
+            javax.swing.Timer restore=new javax.swing.Timer(3600,e->{
+                if(top.isShowing()){top.remove(group);top.add(brand,BorderLayout.WEST);top.revalidate();top.repaint();}
+            });
+            restore.setRepeats(false);restore.start();
         }
-        top.add(tabs,BorderLayout.EAST);body.add(top,BorderLayout.NORTH);
         if(page==3){settings();refresh();return;}if(page==2){devices();refresh();return;}
         boolean files=page==1;
         JPanel columns=new JPanel(new GridLayout(1,2,16,0));columns.setOpaque(false);pad(columns,4,24);
@@ -406,7 +437,11 @@ public final class App extends JFrame {
         ((MotionPane)body).enter(1);job=f;status.setText("Соединяемся…");body.removeAll();
         JPanel panel=card(SOFT);
         add(panel,label(f.files?"Передача файла":f.host?"Показ рабочего стола":"Просмотр экрана",30,INK),8);
-        if(f.files){Artwork flight=new Artwork(true);flight.setPreferredSize(new Dimension(300,106));add(panel,flight,6);}
+        if(f.files){
+            JPanel flight=row();flight.add(new Expressive.Mascot(3,98));
+            Artwork art=new Artwork(true);art.setPreferredSize(new Dimension(300,106));flight.add(art);
+            add(panel,flight,6);
+        }
         if(f.wired)add(panel,label("USB  ·  Устанавливаем соединение…",20,INK),18);else if(f.host&&f.code.length()==32)add(panel,label("Ждём ответ от "+f.ip,19,INK),24);else if(f.host&&f.trusted==null){
             add(panel,label(f.code.substring(0,3)+" "+f.code.substring(3),58,INK),34);
             add(panel,label("Введите этот код на втором устройстве",17,INK),8);
@@ -472,7 +507,9 @@ public final class App extends JFrame {
             if(!f.host&&pref.getBoolean("full",false)&&!max)maximize();
         }
         body.removeAll();bar.removeAll();caption.setText(f.extended?"Второй монитор":f.host?"Рабочий стол":"Просмотр");
-        bar.add(caption);
+        bar.setVisible(true);
+        if(!f.host)bar.add(new Expressive.Mascot(1,42));
+        if(f.host)bar.add(caption);
         if(f.pair!=null){remember.setVisible(true);bar.add(remember);}
         if(!f.host){
             String[] modes={"Вместить","Заполнить","Растянуть"};
@@ -480,10 +517,17 @@ public final class App extends JFrame {
             fit.setToolTipText("Сменить масштаб. Заполнение обрезает края, растяжение меняет пропорции.");
             fit.addActionListener(e->{canvas.release();canvas.sizing=(canvas.sizing+1)%3;pref.putInt("screenFit",canvas.sizing);fit.setText(modes[canvas.sizing]);canvas.repaint();});
             bar.add(fit);bar.add(mute);bar.add(button("F11",SOFT,INK,this::maximize));}
-        bar.add(button("Отключиться",RED,INK,this::disconnect));body.add(bar,BorderLayout.NORTH);
-        if(!f.host){body.add(canvas);control(f);canvas.requestFocusInWindow();}
+        bar.add(button("Отключиться",RED,INK,this::disconnect));
+        if(f.host)body.add(bar,BorderLayout.NORTH);
+        if(!f.host){body.add(new Expressive.Stage(this,f));control(f);canvas.requestFocusInWindow();}
         else{
-            JPanel a=card(SOFT);add(a,label(f.extended?"Второй монитор подключён":"Вы показываете экран",31,INK),40);
+            JPanel a=card(SOFT);
+            JPanel session=row();
+            session.add(new Expressive.Mascot(1,72));
+            JPanel summary=col();
+            add(summary,label(f.extended?"Второй монитор подключён":"Вы показываете экран",29,INK),0);
+            add(summary,label((f.wired?"USB":"Wi-Fi")+"   ·   "+(f.sound?"Со звуком":"Без звука"),15,FAINT),4);
+            session.add(summary);add(a,session,8);
             add(a,label(f.peer,24,INK),14);
             if(f.extended){
                 add(a,label("Перетащите окно на второй экран или нажмите Win + Shift + →.",16,FAINT),18);
@@ -506,16 +550,19 @@ public final class App extends JFrame {
     }
     static int videoLimit(boolean wired){
         int index=pref.getInt(wired?"usbQuality":"quality",wired?2:1);
+        if(wired&&pref.getBoolean("sharpUsb",false))return 1920;
         return new int[]{960,1280,1920}[Math.max(0,Math.min(2,index))];
     }
     void toggleAudio(){if(job!=null){job.sound=!job.sound;mute.setText(job.sound?"Без звука":"Включить звук");}}
     void maximize(){
-        max=!max;bar.setVisible(!max);setExtendedState(max?MAXIMIZED_BOTH:NORMAL);refresh();
+        max=!max;if(job==null||job.host)bar.setVisible(!max);setExtendedState(max?MAXIMIZED_BOTH:NORMAL);refresh();
     }
     void disconnect(){if(job!=null)job.stop("Отключено");}
     void finish(String msg){
         if(max)maximize();
         boolean leaving=recorded!=null&&!recorded.files;
+        reaction="Файл передан".equals(msg)?1:
+            (leaving||msg.contains("отмен")||msg.equals("Отключено"))?2:4;
         canvas.release();canvas.frame=null;recorded=null;job=null;status.setText(msg);home(tab);
         if(pendingUpdate!=null)SwingUtilities.invokeLater(this::offerUpdate);
         if(leaving){
@@ -560,7 +607,8 @@ public final class App extends JFrame {
         add(page,button(listening?"Прекратить ожидание":"Ждать приглашения",listening?LIME:SOFT,INK,this::standby),16);
         add(page,label("Ожидание работает, пока приложение открыто. Для показа ПК потребуется ваше согласие.",14,FAINT),8);
         for(Device d:Net.devices()){
-            add(page,deviceLabel(d.name()+(d.id().isEmpty()?"  ·  Старая привязка":""),d.kind().isEmpty()?pref.get("kind."+d.name(),Near.guess(d.name())):d.kind()),20);
+            JPanel savedDevice=card(SOFT);
+            add(savedDevice,deviceLabel(d.name()+(d.id().isEmpty()?"  ·  Старая привязка":""),d.kind().isEmpty()?pref.get("kind."+d.name(),Near.guess(d.name())):d.kind()),0);
             JPanel buttons=row();
             buttons.add(button("Показать мой экран",PURPLE,onPrimary,()->begin(new Flow(this,true,false,null,"","",d,null,null))));
             buttons.add(button("Запросить экран",SOFT,INK,()->begin(new Flow(this,false,false,null,"","",d,null,null))));
@@ -568,7 +616,7 @@ public final class App extends JFrame {
                 try{synchronized(Net.class){Files.deleteIfExists(d.file());}
                     if(Net.devices().isEmpty()){listening=false;close(listener);}home(2);}catch(Exception e){status.setText("Ошибка удаления");}
             }));
-            add(page,buttons,4);
+            add(savedDevice,buttons,6);add(page,savedDevice,12);
         }
         JScrollPane sc=new GlidePane(page);sc.setBorder(new EmptyBorder(10,25,10,25));sc.getVerticalScrollBar().setUnitIncrement(21);
         sc.getViewport().setBackground(BG);sc.setBackground(BG);body.add(sc);
@@ -600,8 +648,13 @@ public final class App extends JFrame {
         boolean dark=pref.getBoolean("dark",false);
         if(dark)com.formdev.flatlaf.FlatDarkLaf.setup();else FlatLightLaf.setup();
         Color seed=new Color(pref.getInt("accent",0x6344c5));
+        int style=pref.getInt("scheme",0);
+        float[] tone=Color.RGBtoHSB(seed.getRed(),seed.getGreen(),seed.getBlue(),null);
+        if(style==1)seed=Color.getHSBColor((tone[0]+.92f)%1,.74f,dark?1:.76f);
+        if(style==2)seed=Color.getHSBColor(tone[0],.33f,dark?.98f:.87f);
+        if(style==3)seed=new Color(dark?0xd4d4d4:0x393939);
         PURPLE=seed;
-        onPrimary=(seed.getRed()*299+seed.getGreen()*587+seed.getBlue()*114>147000)?new Color(0x15141a):Color.WHITE;
+        onPrimary=contrastInk(seed);
         BG=mix(new Color(dark?0x101010:0xffffff),seed,dark?10:8);
         float[] hsb=Color.RGBtoHSB(seed.getRed(),seed.getGreen(),seed.getBlue(),null);
         bunnyTile=Color.getHSBColor(hsb[0],hsb[1],dark?.92f:.82f);
@@ -610,6 +663,11 @@ public final class App extends JFrame {
         surface=mix(new Color(dark?0x232327:0xffffff),seed,3);
         SOFT=mix(surface,seed,dark?26:15);LIME=mix(surface,seed,dark?32:22);
         INK=new Color(dark?0xf7f2ff:0x211d2b);FAINT=new Color(dark?0xd4cfe0:0x565166);
+        if(style==1)LIME=mix(surface,Color.getHSBColor((tone[0]+.13f)%1,.72f,.89f),dark?29:32);
+        if(style==3){
+            LIME=mix(surface,seed,18);INK=new Color(dark?0xfafafa:0x202020);
+            FAINT=new Color(dark?0xc6c6c6:0x555555);bunnySpark=Color.GRAY;
+        }
         RED=new Color(dark?0x72393f:0xffddd8);
         for(String key:new String[]{"TextField","FormattedTextField","PasswordField","TextArea","EditorPane","TextPane","Spinner","ComboBox"}){
             UIManager.put(key+".background",new javax.swing.plaf.ColorUIResource(mix(BG,INK,7)));
@@ -619,7 +677,14 @@ public final class App extends JFrame {
             UIManager.put(key+".selectionBackground",new javax.swing.plaf.ColorUIResource(PURPLE));
             UIManager.put(key+".selectionForeground",new javax.swing.plaf.ColorUIResource(onPrimary));
         }
-        UIManager.put("Button.arc",44);UIManager.put("Component.arc",22);UIManager.put("TextComponent.arc",22);
+        UIManager.put("Button.arc",56);UIManager.put("Component.arc",28);UIManager.put("TextComponent.arc",30);
+        UIManager.put("Button.borderWidth",0);UIManager.put("Button.innerFocusWidth",1);
+        UIManager.put("Button.focusedBorderColor",PURPLE);UIManager.put("Button.hoverBorderColor",SOFT);
+        UIManager.put("ComboBox.padding",new Insets(7,12,7,10));
+        UIManager.put("ScrollBar.thumbArc",14);UIManager.put("ScrollBar.width",10);
+        UIManager.put("ScrollBar.track",BG);UIManager.put("ScrollBar.thumb",mix(BG,INK,24));
+        UIManager.put("Panel.background",surface);UIManager.put("OptionPane.background",surface);
+        UIManager.put("OptionPane.messageForeground",INK);UIManager.put("Label.foreground",INK);
         UIManager.put("Component.focusColor",PURPLE);UIManager.put("defaultFont",font(15,false));
     }
     void applyTheme(){
@@ -630,7 +695,7 @@ public final class App extends JFrame {
         home(3);
     }
     JCheckBox check(String key,String text,boolean initial,Runnable then){
-        JCheckBox c=new JCheckBox(text,pref.getBoolean(key,initial));c.setOpaque(false);c.setForeground(INK);c.setFont(font(15,false));
+        JCheckBox c=new Expressive.Switch(text,pref.getBoolean(key,initial));c.setOpaque(false);c.setForeground(INK);c.setFont(font(15,false));
         c.addActionListener(e->{pref.putBoolean(key,c.isSelected());then.run();});return c;
     }
     void displaySettings(){
@@ -639,15 +704,21 @@ public final class App extends JFrame {
     }
     void settings(){
         JPanel cols=new JPanel(new GridLayout(1,2,16,0)){public Dimension getPreferredSize(){return new Dimension(Math.max(720,body.getWidth()-28),Math.max(740,super.getPreferredSize().height));}};cols.setOpaque(false);pad(cols,4,24);
-        JPanel a=card(surface),b=card(SOFT);cols.add(a);cols.add(b);
+        JPanel first=col(),second=col();cols.add(first);cols.add(second);
+        JPanel a=card(surface),b=card(surface);
         JScrollPane scroll=new GlidePane(cols);scroll.setBorder(null);
         scroll.getViewport().setBackground(BG);scroll.getVerticalScrollBar().setUnitIncrement(28);
         body.add(scroll);
         add(a,label("Оформление",25,INK),0);
         add(a,check("dark","Тёмная тема",false,this::applyTheme),15);
         add(a,check("motion","Анимации",true,()->{}),6);
+        add(a,label("Цветовая схема",15,FAINT),16);
+        JComboBox<String> scheme=new JComboBox<>(new String[]{"Стандартная","Выразительная","Пастельная","Монохромная"});
+        scheme.setSelectedIndex(pref.getInt("scheme",0));
+        scheme.addActionListener(e->{pref.putInt("scheme",scheme.getSelectedIndex());applyTheme();});
+        add(a,scheme,6);
         add(a,button("Свой цвет",PURPLE,onPrimary,()->{
-            Color c=JColorChooser.showDialog(this,"Цвет приложения",PURPLE);
+            Color c=JColorChooser.showDialog(this,"Цвет приложения",new Color(pref.getInt("accent",0x6344c5)));
             if(c!=null){pref.putInt("accent",c.getRGB());applyTheme();}
         }),12);
         JPanel swatches=row();
@@ -655,7 +726,8 @@ public final class App extends JFrame {
             JButton sw=button(" ",new Color(rgb),INK,()->{pref.putInt("accent",rgb);applyTheme();});
             sw.setPreferredSize(new Dimension(38,38));sw.setToolTipText(String.format("#%06X",rgb));swatches.add(sw);
         }
-        add(a,swatches,6);add(a,label("Это устройство",20,INK),14);
+        add(a,swatches,6);add(first,a,0);a=card(surface);
+        add(a,label("Это устройство",21,INK),0);
         JTextField name=new JTextField(Net.name);name.setBackground(mix(BG,INK,7));name.setForeground(INK);name.setCaretColor(INK);name.setMargin(new Insets(7,12,7,12));add(a,name,9);
         add(a,button("Сохранить имя",SOFT,INK,()->{
             String n=name.getText().replaceAll("[|<>\\p{C}]","").strip();
@@ -663,6 +735,7 @@ public final class App extends JFrame {
             Net.name=n;pref.put("name",n);discover();status.setText("Имя сохранено");
         }),7);
         add(a,check("near","Показывать устройство в Wi-Fi",true,this::discover),9);
+        add(first,a,12);
         add(b,label("Трансляция",25,INK),0);
         add(b,label("Разрешение рабочего стола по Wi-Fi",15,FAINT),14);
         JComboBox<String> quality=new JComboBox<>(new String[]{"Лёгкое · 960","Обычное · 1280","Чёткое · 1920"});
@@ -672,8 +745,13 @@ public final class App extends JFrame {
         usbQuality.setSelectedIndex(pref.getInt("usbQuality",2));
         usbQuality.addActionListener(e->pref.putInt("usbQuality",usbQuality.getSelectedIndex()));
         add(b,usbQuality,5);
+        usbQuality.setEnabled(!pref.getBoolean("sharpUsb",false));
+        add(b,check("sharpUsb","Максимальная чёткость USB",false,()->usbQuality.setEnabled(!pref.getBoolean("sharpUsb",false))),10);
+        add(b,label("До 1920 пикселей · повышенный битрейт",13,FAINT),2);
+        add(b,check("adaptiveRate","Автобитрейт при перегрузке",true,()->{}),6);
+        add(b,check("streamStats","FPS, битрейт и RTT при просмотре",false,()->{}),6);
         add(b,label("Частота кадров при показе ПК",15,FAINT),12);
-        JComboBox<String> rate=new JComboBox<>(new String[]{"60 кадр/с · Плавно","30 кадр/с · Баланс","20 кадр/с · Экономия","45 кадр/с · Комфорт"});
+        JComboBox<String> rate=new JComboBox<>(new String[]{"60 кадр/с · Плавно","30 кадр/с · Баланс","20 кадр/с · Экономия","45 кадр/с · Комфорт","90 кадр/с","120 кадр/с"});
         rate.setSelectedIndex(pref.getInt("fps",0));rate.addActionListener(e->pref.putInt("fps",rate.getSelectedIndex()));add(b,rate,5);
         add(b,check("dxgi","Ускоренный захват DXGI",true,()->{}),10);
         add(b,label("Для слабого ПК выберите 960 пикселей.",14,FAINT),6);
@@ -682,7 +760,8 @@ public final class App extends JFrame {
         add(b,check("mute","Начинать просмотр без звука",false,()->{}),6);
         add(b,check("fast","Минимальная задержка видео",true,()->{}),6);
         add(b,check("full","Открывать на весь экран",false,()->{}),6);
-        add(b,label("Второй монитор",20,INK),18);
+        add(second,b,0);b=card(surface);
+        add(b,label("Второй монитор",22,INK),0);
         JComboBox<String> monitorRate=new JComboBox<>(new String[]{"Как при повторе","60 кадр/с","90 кадр/с","120 кадр/с"});
         monitorRate.setSelectedIndex(monitorRateIndex());
         monitorRate.addActionListener(e->pref.putInt("monitorRate",monitorRate.getSelectedIndex()));
@@ -697,7 +776,8 @@ public final class App extends JFrame {
             catch(Exception e){status.setText("Откройте github.com/VirtualDrivers/Virtual-Display-Driver");}
         }),10);
         add(b,button("Параметры дисплея",SOFT,INK,this::displaySettings),8);
-        add(a,label("Файлы и история",20,INK),18);
+        add(second,b,12);a=card(surface);
+        add(a,label("Файлы и история",21,INK),0);
         boolean save=!pref.get("folder","").isEmpty();
         add(a,button(save?"Отключить автосохранение":"Выбрать папку для файлов",SOFT,INK,()->{
             if(save)pref.remove("folder");
@@ -713,11 +793,13 @@ public final class App extends JFrame {
             log.setEditable(false);log.setFont(font(15,false));log.setCaretPosition(0);
             if(JOptionPane.showOptionDialog(this,new GlidePane(log),"История трансляций",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Закрыть","Очистить"},null)==1)pref.remove("recent");
         }),8);
-        add(b,label("Обновления · 2.15.3",20,INK),17);
+        add(first,a,12);b=card(SOFT);
+        add(b,label("Обновления · 2.16.0",21,INK),0);
         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
         add(b,label("О программе",20,INK),18);
-        add(b,button("Лицензии и сертификаты",SOFT,INK,()->About.show(this)),10);
+        add(b,button("Лицензии и сертификаты",surface,INK,()->About.show(this)),10);
+        add(first,b,12);first.add(Box.createVerticalGlue());second.add(Box.createVerticalGlue());
     }
     volatile Near near;
     JPanel nearList;

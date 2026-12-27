@@ -23,10 +23,38 @@ public final class MainActivity extends Activity implements Session.Ui {
     private static final int HOME=0, ENTRY=1, GUIDE=2, SETTINGS=3, HISTORY=4;
     private static final String[] THEMES={"Как в системе","Светлая","Тёмная"};
     private static final String[] QUALITY={"Лёгкое · до 960 пикселей","Обычное · до 1280 пикселей","Чёткое · до 1920 пикселей"};
-    private static final String[] RATES={"60 кадров/с · Плавно","30 кадров/с · Баланс","20 кадров/с · Экономия"};
+    private static final String[] RATES={"60 кадров/с · Плавно","30 кадров/с · Баланс","20 кадров/с · Экономия","90 кадров/с","120 кадров/с"};
+    private static final String[] STYLES={"Стандартная","Выразительная","Пастельная","Монохромная"};
     private static final String[] ORIENTATION={"Как в системе","По ориентации видео","Всегда горизонтально"};
     private LinearLayout navigation;
     private View floating;
+    private TextView statsChip;
+    private void draggable(View grip,java.util.function.Supplier<View> panel){
+        grip.setOnTouchListener(new View.OnTouchListener(){
+            float ox,oy,x,y;
+            boolean dragging;
+            public boolean onTouch(View v,MotionEvent e){
+                View target=panel.get();
+                if(target==null||watch==null)return false;
+                switch(e.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:
+                        x=e.getRawX();y=e.getRawY();ox=target.getX();oy=target.getY();dragging=false;
+                        v.getParent().requestDisallowInterceptTouchEvent(true);return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx=e.getRawX()-x,dy=e.getRawY()-y;
+                        if(!dragging&&Math.hypot(dx,dy)<d(5))return true;
+                        dragging=true;wheelUsed=true;
+                        target.setX(Math.max(0,Math.min(watch.getWidth()-target.getWidth(),ox+dx)));
+                        target.setY(Math.max(0,Math.min(watch.getHeight()-target.getHeight(),oy+dy)));
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if(!dragging)v.performClick();
+                        break;
+                }
+                return true;
+            }
+        });
+    }
     private Colors colors;
     private int chosenPalette=-1;
     private ScrollView pageScroll;
@@ -334,8 +362,11 @@ public final class MainActivity extends Activity implements Session.Ui {
         final long birth=SystemClock.uptimeMillis();
         final boolean live;
         final int coat,face,spark;
-        Bunny(boolean live){
-            super(MainActivity.this);this.live=live&&motion();
+        final int mood;
+        Bunny(boolean live){this(live,0);}
+        Bunny(boolean live,int mood){
+
+            super(MainActivity.this);this.live=live&&motion();this.mood=mood;
             BunnyPalette palette=colors.bunny;
             coat=palette.tile;face=palette.face;spark=palette.spark;
         }
@@ -405,13 +436,39 @@ public final class MainActivity extends Activity implements Session.Ui {
             brush.setColor(coat);c.drawRoundRect(0,0,108,108,34,34,brush);
             c.translate(0,-bob*3);c.rotate(bob*6,54,68);
             brush.setColor(face);c.drawPath(head,brush);
-            brush.setColor(coat);c.drawPath(nose,brush);c.drawPath(wink,brush);
+            brush.setColor(coat);c.drawPath(nose,brush);
+            if(mood==2||mood==4){
+                c.drawArc(49,77,59,84,190,160,false,sadBrush());
+                brush.setStyle(Paint.Style.FILL);
+                c.drawOval(60,61,66,69,brush);
+                brush.setColor(spark);float tear=70+(t%1.6f)*5;
+                c.drawOval(65,tear,69,tear+6,brush);brush.setColor(coat);
+            }else if(mood==1&&live&&Math.abs(t%2.8f-.48f)>.23f||mood==3){
+                c.drawOval(60,59,66,69,brush);
+            }else c.drawPath(wink,brush);
             float blink=Math.min(1,Math.abs(t%2.8f-1.6f)*9);
             c.save();c.scale(1,.12f+.88f*blink,43,64);c.drawPath(eye,brush);c.restore();
-            float k=1+.22f*(float)Math.sin(t*5);
+            if(mood==3){
+                float y=77+2*bob;brush.setColor(spark);
+                c.drawRoundRect(44,y-5,60,y+8,4,4,brush);
+                c.drawRoundRect(44,y,84,y+22,5,5,brush);
+                brush.setColor(coat);c.drawRoundRect(50,y+5,78,y+7,1,1,brush);
+                brush.setColor(face);c.drawCircle(44,y+10,5,brush);c.drawCircle(84,y+10,5,brush);
+            }
+            if(mood==4){
+                float y=33+3*bob;brush.setColor(0xffa32b25);c.drawCircle(87,y,13,brush);
+                brush.setColor(Color.WHITE);c.drawRoundRect(85,y-8,89,y+2,2,2,brush);c.drawCircle(87,y+6,2,brush);
+            }
+            float k=mood==2||mood==4?0:1+.22f*(float)Math.sin(t*5);
             c.scale(k,k,73,59);brush.setColor(spark);c.drawPath(star,brush);
             c.restore();if(live&&isShown())postInvalidateOnAnimation();
         }
+        private Paint sadBrush(){brush.setStyle(Paint.Style.STROKE);brush.setStrokeWidth(2);return brush;}
+    }
+    private void reaction(int mood){
+        Bunny bunny=new Bunny(true,mood);
+        left.addView(bunny,lp(d(84),d(84)));
+        if(motion()&&entering)appear(bunny,9,0,.7f);
     }
     private Bunny badge;
     private Dialog tour;
@@ -736,7 +793,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             add(left,button("Добавить ссылку",Art.LINK,tonal,onTonal,this::enterUrl),7);
             if(ready){
                 section(right,"Отправить",wide?0:22);
-                add(right,option(Art.KEYS,"По коду","Между двумя устройствами с «Переливом»",true,false,()->beginDrop(Drop.SEND,null,"")),8);
+                add(right,option(Art.KEYS,"По коду","Между двумя устройствами с flowly",true,false,()->beginDrop(Drop.SEND,null,"")),8);
                 add(right,option(Art.LINK,"Поделиться по ссылке","На телефоне или на внешнем сервисе",false,true,this::shareOptions),4);
                 add(right,button("Сбросить выбор",Art.CLOSE,Color.TRANSPARENT,primary,()->{picked.clear();sharedUrl="";selection="";redraw();}),8);
             }else{
@@ -745,7 +802,8 @@ public final class MainActivity extends Activity implements Session.Ui {
             }
             return;
         }
-        title(f.saved?"Файл получен":f.done?"Передача завершена":f.mode==Drop.RECEIVE?"Получение":f.mode==Drop.SEND?"Отправка":"Ссылка",f.status,f.done?Art.INFO:Art.FOLDER);
+        reaction(!f.done?3:f.saved||f.uploaded?1:0);
+        title(f.saved?"Файл получен":f.done?"Передача завершена":f.mode==Drop.RECEIVE?"Получение":f.mode==Drop.SEND?"Отправка":"Ссылка",f.status,0);
         if(!f.done&&f.mode==Drop.SEND)transferArt(96);
         if(!f.label.isEmpty()){
             if(f.mode==Drop.RECEIVE&&f.saved&&f.destination!=null){
@@ -1165,6 +1223,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     private Session session(boolean host,String code,String ip){
         Session s=new Session(this,host,code,ip,quality);
         s.wired=medium==2;
+        if(s.wired&&host&&prefs.getBoolean("sharpUsb",false))s.quality=2;
         if(!host&&action!=SHOW_SCREEN)s.requested=action;
         return s;
     }
@@ -1379,6 +1438,7 @@ public final class MainActivity extends Activity implements Session.Ui {
                 clickable(item,i==selected?tonal:soft,i==0?22:7,i==labels.length-1?22:7,()->{
                     prefs.edit().putInt(key,choice).apply();
                     if("quality".equals(key))quality=choice;
+                    if("scheme".equals(key))colors=null;
                     dialog.dismiss();redraw();
                 });
                 add(col,item,i==0?20:4);
@@ -1624,6 +1684,9 @@ public final class MainActivity extends Activity implements Session.Ui {
         int theme=prefs.getInt("theme",0);
         add(left,option(Art.THEME,"Оформление",THEMES[theme],false,false,
                 ()->choose("Оформление","theme",THEMES,theme)),4);
+        int style=prefs.getInt("scheme",0);
+        add(left,option(Art.PALETTE,"Цветовая схема",STYLES[style],false,false,
+                ()->choose("Цветовая схема","scheme",STYLES,style)),4);
         int paletteIndex=prefs.getInt("palette",0);
         if(paletteIndex==0&&Build.VERSION.SDK_INT<27)paletteIndex=1;
         add(left,option(Art.PALETTE,"Цвета приложения",Colors.NAMES[paletteIndex],false,true,this::palette),4);
@@ -1642,6 +1705,18 @@ public final class MainActivity extends Activity implements Session.Ui {
         int direction=prefs.getInt("orientation",0);
         add(left,option(Art.ROTATE,"Ориентация при просмотре",ORIENTATION[direction],false,true,
                 ()->choose("Ориентация при просмотре","orientation",ORIENTATION,direction)),4);
+        boolean adaptive=prefs.getBoolean("adaptiveRate",true);
+        add(left,toggle(Art.SLIDERS,"Автобитрейт","Снижать нагрузку при перегрузке канала и возвращать качество",adaptive,()->{
+            prefs.edit().putBoolean("adaptiveRate",!adaptive).apply();redraw();
+        }),10);
+        boolean sharp=prefs.getBoolean("sharpUsb",false);
+        add(left,toggle(Art.SPARK,"Максимальная чёткость USB","При показе на ПК · до 1920 пикселей, повышенный битрейт",sharp,()->{
+            prefs.edit().putBoolean("sharpUsb",!sharp).apply();redraw();
+        }),4);
+        boolean stats=prefs.getBoolean("streamStats",false);
+        add(left,toggle(Art.INFO,"Статистика поверх видео","FPS, битрейт и время отклика соединения",stats,()->{
+            prefs.edit().putBoolean("streamStats",!stats).apply();redraw();
+        }),4);
         section(right,"Звук",wide?0:20);
         if(Build.VERSION.SDK_INT>=29){
             boolean audio=prefs.getBoolean("audio",false);
@@ -1682,7 +1757,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.15.3",14,muted,450),24);
+        add(right,center("flowly  ·  2.16.0",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1730,7 +1805,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
     }
     private void about(){
-        sheet("О программе","flowly 2.15.3  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.16.0  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -1916,12 +1991,13 @@ public final class MainActivity extends Activity implements Session.Ui {
             group.addView(label,flex());
         }
         add(right,group,10);
+        add(right,text("Кадров в секунду",14,muted,500),10);
         LinearLayout rates=row();
         for(int i=0;i<FrameRate.RATES.length;i++){
-            int index=i;
+            int index=i<3?2-i:i;
             boolean selected=s.rateIndex==index;
             if(i!=0)space(rates,4);
-            TextView speed=center(FrameRate.RATES[i]+" к/с",14,selected?onTonal:ink,600);
+            TextView speed=center(""+FrameRate.RATES[index],14,selected?onTonal:ink,600);
             speed.setMinimumHeight(d(48));speed.setSelected(selected);
             clickable(speed,selected?tonal:soft,selected?28:14,selected?28:14,()->{
                 if(s.rateIndex!=index){
@@ -2087,9 +2163,10 @@ public final class MainActivity extends Activity implements Session.Ui {
     }
     private void live(Session s){
         scaffold(false,false);
+        reaction(1);
         title(s.allowInput?"Показ и управление":"Идёт показ",s.allowInput?
                 "Устройство «"+s.peer+"» может управлять экраном. Отключите управление здесь или в уведомлении.":
-                "Вы можете свернуть приложение. Остановить показ можно здесь или в уведомлении.",s.allowInput?Art.TOUCH:Art.CAST);
+                "Вы можете свернуть приложение. Остановить показ можно здесь или в уведомлении.",0);
         LinearLayout info=column();info.setBackground(round(green,32));pad(info,18,22);
         clock=center(time((SystemClock.elapsedRealtime()-s.liveAt)/1000),40,onGreen,650);
         add(info,clock,0);add(info,center("Смотрит  ·  "+s.peer,16,onGreen,550),8);
@@ -2123,7 +2200,8 @@ public final class MainActivity extends Activity implements Session.Ui {
     private void finished(Session s){
         scaffold(false,false);
         boolean normal=s.liveAt!=0;
-        title(normal?"Показ завершён":"Нет подключения",s.result,normal?Art.CHECK:Art.INFO);
+        reaction(normal?2:4);
+        title(normal?"Показ завершён":"Нет подключения",s.result,0);
         if(normal&&!s.wired)trustButton(s);
         if(normal)add(right,note(Art.TV,s.peer+"  ·  "+time((s.finishedAt-s.liveAt)/1000),onTonal,tonal),wide?0:24);
         if(s.wired)add(right,button("Подключиться по USB",Art.LINK,primary,onPrimary,this::usbStart),14);
@@ -2191,7 +2269,10 @@ public final class MainActivity extends Activity implements Session.Ui {
             public void surfaceCreated(SurfaceHolder holder){
                 s.attach(holder.getSurface());
                 if(Build.VERSION.SDK_INT>=30)try{
-                    s.surface.setFrameRate(s.extended?120f:60f,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+                    float hz=60;
+                    if(videoSurface.getDisplay()!=null)
+                        for(Display.Mode mode:videoSurface.getDisplay().getSupportedModes())hz=Math.max(hz,mode.getRefreshRate());
+                    s.surface.setFrameRate(Math.min(120,hz),Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
                 }catch(RuntimeException ignored){}
             }
             public void surfaceChanged(SurfaceHolder holder,int f,int w,int h){s.attach(holder.getSurface());}
@@ -2200,19 +2281,32 @@ public final class MainActivity extends Activity implements Session.Ui {
             }
         });
         watch.addView(display,new FrameLayout.LayoutParams(MATCH,MATCH,Gravity.CENTER));
+        statsChip=text("",11,Color.WHITE,600);
+        statsChip.setBackground(round(overlayPanel,18));pad(statsChip,10,7);
+        statsChip.setVisibility(prefs.getBoolean("streamStats",false)?View.VISIBLE:View.GONE);
+        FrameLayout.LayoutParams chip=new FrameLayout.LayoutParams(WRAP,WRAP,Gravity.TOP|Gravity.LEFT);
+        chip.topMargin=d(84);chip.leftMargin=d(10);
+        watch.addView(statsChip,chip);draggable(statsChip,()->statsChip);
         if(s.desktop()){
             pictureStatus=center(s.extended?"Подключаем второй монитор…":"Получаем изображение с ПК…",16,Color.WHITE,500);
             pictureStatus.setBackground(round(overlayPanel,24));pad(pictureStatus,18,14);
             watch.addView(pictureStatus,new FrameLayout.LayoutParams(WRAP,WRAP,Gravity.CENTER));
         }
-        watch.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)fitVideo();});
+        watch.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(r-l!=or-ol||b-t!=ob-ot){
+                for(View part:new View[]{controls,rail,floating,statsChip})if(part!=null){
+                    part.setTranslationX(0);part.setTranslationY(0);
+                }
+                fitVideo();
+            }
+        });
         watch.setOnClickListener(v->{wheelUsed=true;fullscreen(!full);});
         watch.setMotionEventSplittingEnabled(false);
         watch.setOnTouchListener(remote);
         if(s.desktop()&&s.link.penInput)remote.addPreview(watch);
         topWatch=row();pad(topWatch,8,10);
         LinearLayout top=row();top.setBackground(round(overlayPanel,30));pad(top,14,10);
-        icon(top,Art.CAST,accent,20);space(top,9);
+        top.addView(new Bunny(true,1),lp(d(34),d(34)));space(top,9);
         TextView name=text(s.peer,15,Color.WHITE,600);
         name.setMaxLines(1);name.setMaxWidth(d(144));name.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout identity=column();top.addView(identity);
@@ -2226,6 +2320,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         watch.addView(topWatch,new FrameLayout.LayoutParams(WRAP,WRAP,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         controls=row();pad(controls,6,9);controls.setGravity(Gravity.CENTER);
         controls.setClickable(true);
+        controls.setBackground(round(overlayPanel,32));
         watch.addView(controls,new FrameLayout.LayoutParams(WRAP,WRAP,Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM));
         navigation=row();navigation.setGravity(Gravity.CENTER);pad(navigation,8,6);
         navigation.setBackground(round(overlayPanel,30));
@@ -2238,6 +2333,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         navParams.bottomMargin=d(72);watch.addView(navigation,navParams);
         floating=circle(Art.SLIDERS,overlayText,accent,"Показать кнопки управления",()->fullscreen(false));
         FrameLayout.LayoutParams floatParams=new FrameLayout.LayoutParams(d(48),d(48),Gravity.END|Gravity.CENTER_VERTICAL);
+        draggable(floating,()->floating);
         floatParams.rightMargin=d(8);watch.addView(floating,floatParams);
         controlBar(s);
         appear(topWatch,-18,0,.96f);appear(controls,24,55,.94f);
@@ -2248,6 +2344,18 @@ public final class MainActivity extends Activity implements Session.Ui {
         // Do not trigger Android's immersive-mode overlay during a desktop codec switch.
         if(!s.desktop())watch.postDelayed(()->{if(Session.active==s&&s.phase==WATCH&&!full&&!wheelUsed)fullscreen(true);},5600);
         watch.post(this::resized);
+        if(motion()&&entering&&s.desktop()){
+            FrameLayout parent=watch;
+            Bunny wink=new Bunny(true,1);
+            FrameLayout.LayoutParams badge=new FrameLayout.LayoutParams(d(64),d(64),Gravity.CENTER_HORIZONTAL|Gravity.TOP);
+            badge.topMargin=d(14);
+            parent.post(()->{
+                if(parent!=watch||!side)return;
+                parent.addView(wink,badge);
+                appear(wink,-12,0,.68f);
+                wink.postDelayed(()->wink.animate().alpha(0).setDuration(240).withEndAction(()->parent.removeView(wink)).start(),1200);
+            });
+        }
     }
     @Override public void audioChanged(){
         Session s=Session.active;
@@ -2277,6 +2385,12 @@ public final class MainActivity extends Activity implements Session.Ui {
     private void viewerOptions(Session s){
         wheelUsed=true;
         sheet(s.peer,resolution.getText().toString(),(dlg,col)->{
+            boolean stats=prefs.getBoolean("streamStats",false);
+            add(col,toggle(Art.INFO,"Статистика","FPS · Мбит/с · RTT",stats,()->{
+                prefs.edit().putBoolean("streamStats",!stats).apply();
+                if(statsChip!=null)statsChip.setVisibility(stats?View.GONE:View.VISIBLE);
+                dlg.dismiss();
+            }),8);
             if(s.desktop()&&s.link.penInput){
                 boolean ink=prefs.getBoolean("inkOnly",false);
                 add(col,toggle(Art.TOUCH,"Режим пера Windows Ink",
@@ -2321,7 +2435,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         });
     }
     private void tool(int type,int fg,int bg,String label,Runnable action){
-        int size=d(side?48:50);
+        int size=d(side?48:Math.min(50,Math.max(33,(getResources().getConfiguration().screenWidthDp-84)/5)));
         LinearLayout.LayoutParams p=lp(size,size);
         if(controls.getChildCount()>0){if(side)p.topMargin=d(6);else p.leftMargin=d(6);}
         controls.addView(circle(type,fg,bg,label,action),p);
@@ -2330,6 +2444,10 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(controls==null||s.phase!=WATCH)return;
         controls.removeAllViews();
         controls.setOrientation(side?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        TextView grip=center(side?"•••":"⠿",16,Color.WHITE,600);
+        grip.setContentDescription("Перетащить панель");
+        controls.addView(grip,lp(d(side?48:26),d(side?27:46)));
+        draggable(grip,()->side?rail:controls);
         boolean allow=s.inputGrant!=0;
         tool(Art.ROTATE,Color.WHITE,overlay,"Повернуть экран",()->{
             wheelUsed=true;manualRotation=true;
@@ -2352,7 +2470,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         });
         tool(full?Art.MINIMIZE:Art.EXPAND,Color.WHITE,overlay,full?"Выйти из полноэкранного режима":"На весь экран",
             ()->{wheelUsed=true;fullscreen(!full);});
-        if(s.desktop()&&!side)tool(Art.SLIDERS,Color.WHITE,overlay,"Параметры просмотра",()->viewerOptions(s));
+        if(!side)tool(Art.SLIDERS,Color.WHITE,overlay,"Параметры просмотра",()->viewerOptions(s));
         if(side){
             tool(Art.SLIDERS,Color.WHITE,overlay,"Параметры просмотра",()->viewerOptions(s));
             if(driving){
@@ -2376,6 +2494,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         boolean use=(watch.getWidth()>watch.getHeight()||getResources().getConfiguration().smallestScreenWidthDp>=600)
             &&available>=d(60)+margin;
         if(use!=side){
+            controls.setTranslationX(0);controls.setTranslationY(0);
             ((ViewGroup)controls.getParent()).removeView(controls);
             side=use;
             if(use){
@@ -2394,6 +2513,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             FrameLayout.LayoutParams a=new FrameLayout.LayoutParams(d(60),WRAP,Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));
             if(left)a.leftMargin=margin;else a.rightMargin=margin;
             a.topMargin=a.bottomMargin=d(4);
+            rail.setTranslationX(0);rail.setTranslationY(0);
             rail.setLayoutParams(a);
             rail.setVisibility(View.VISIBLE);rail.setAlpha(1f);
             controls.setVisibility(View.VISIBLE);controls.setAlpha(1f);
@@ -2758,6 +2878,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(resolution==null||s.width<=0||s.height<=0)return;
         if(pictureStatus!=null)pictureStatus.setVisibility(s.awaitingPicture?View.VISIBLE:View.GONE);
         int fps=s.counter.fps(now);
+        if(statsChip!=null&&statsChip.isShown()&&s.link!=null)statsChip.setText(s.link.stats.label(fps));
         String rate=fps<0?"":("  ·  "+fps+" к/с");
         String cap=s.host&&s.encoderFps>0?"  ·  до "+s.encoderFps+" к/с":"";
         String info=s.width+" × "+s.height+rate+cap+(s.compatibility?"  ·  JPEG":"");
@@ -2894,7 +3015,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         lastScreen=screen;pageScroll=null;
         usbPrompt=null;usbHint=null;syncCable();
         root.removeAllViews();
-        pin=null;ip=null;clock=null;resolution=null;watch=null;display=null;still=null;pictureStatus=null;controls=null;topWatch=null;navigation=null;floating=null;soundControl=null;
+        pin=null;ip=null;clock=null;resolution=null;statsChip=null;watch=null;display=null;still=null;pictureStatus=null;controls=null;topWatch=null;navigation=null;floating=null;soundControl=null;
         colors();systemBars(watching);inset();
         if((s!=null&&!s.closed)||(drop!=null&&!drop.stopped))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

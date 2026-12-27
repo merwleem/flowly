@@ -7,13 +7,13 @@ import java.util.concurrent.*;
 import java.util.*;
 public class PairTest {
     public static void main(String[] args) throws Exception {
-        if(FrameRate.RATES[0]!=60||FrameRate.index(-1)!=0||FrameRate.index(3)!=0)throw new AssertionError();
+        if(FrameRate.RATES[0]!=60||FrameRate.index(-1)!=0||FrameRate.index(5)!=0||FrameRate.RATES[3]!=90||FrameRate.RATES[4]!=120)throw new AssertionError();
         for(int target:FrameRate.RATES){
             FrameRate counter=new FrameRate();
             for(int i=0;i<=target*5;i++)counter.frame(Math.round(i*1000f/target));
             if(counter.fps(5000)!=target||counter.fps(8000)!=0)throw new AssertionError("FPS");
         }
-        System.out.println("60, 30 and 20 fps timing and idle display verified");
+        System.out.println("20, 30, 60, 90 and 120 fps timing and idle display verified");
         if(new Touch(1,Touch.STROKE,60,new float[]{1.1f,0}).valid()||
                 new Touch(1,Touch.STROKE,60,new float[]{0,Float.NaN}).valid()||
                 new Touch(0,Touch.HOME,0,new float[0]).valid()||

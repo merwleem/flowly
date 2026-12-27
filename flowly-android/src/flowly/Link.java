@@ -258,6 +258,10 @@ final class Link implements Closeable {
         if(s.isEmpty())return "Android";
         return s.substring(0,Math.min(32,s.length()));
     }
+    final VideoStats stats=new VideoStats();
+    synchronized void ping()throws IOException{
+        stats.sent();signal(PING);
+    }
     synchronized void signal(int type) throws IOException {
         out.writeByte(type);out.flush();
     }
@@ -288,4 +292,56 @@ final class Link implements Closeable {
         out.write(data,0,size);out.flush();
     }
     public void close() throws IOException {tls.close();}
+}
+
+/** Receiver-side video payload rate and round trip over the live stream. */
+final class VideoStats {
+    private long start,bytes,ping,last;
+    private double mbps;
+    private int rtt=-1;
+    synchronized void sent(){
+        long now=System.nanoTime();
+        if(ping==0||now-ping>10000000000L)ping=now;
+    }
+    synchronized void echo(){
+        if(ping==0)return;
+        long ms=(System.nanoTime()-ping+500000)/1000000;
+        rtt=(int)Math.min(9999,ms);ping=0;
+    }
+    synchronized void video(int size){
+        long now=System.nanoTime();
+        if(start==0)start=now;
+        last=now;bytes+=size;
+        if(now-start>=750000000L){
+            mbps=bytes*8000.0/(now-start);bytes=0;start=now;
+        }
+    }
+    synchronized String label(int fps){
+        return String.format(Locale.ROOT,"%d FPS  ·  %.1f Мбит/с  ·  %s мс RTT",
+            Math.max(0,fps),System.nanoTime()-last>2000000000L?0:mbps,rtt<0?"…":Integer.toString(rtt));
+    }
+}
+
+// Sample only time blocked on the transport (including USB frame credits).
+// Quiet scenes neither count as congestion nor trigger a quality recovery.
+final class StreamBudget {
+    private long since,blocked;
+    private int count,timeouts,bad,good,level;
+    void reset(){since=blocked=0;count=timeouts=bad=good=0;}
+    int percent(){return new int[]{100,72,48,30}[level];}
+    boolean sample(long start,boolean timeout){
+        long now=System.nanoTime();
+        if(since==0)since=start;
+        count++;blocked+=now-start;
+        if(timeout)timeouts++;
+        long elapsed=now-since;
+        if(elapsed<1200000000L)return false;
+        boolean busy=timeouts>=2||blocked>elapsed*.72;
+        bad=busy?bad+1:0;
+        good=!busy&&timeouts==0&&count>=12&&blocked<elapsed*.40?good+1:0;
+        count=timeouts=0;blocked=0;since=now;
+        if(bad>=2&&level<3){level++;reset();return true;}
+        if(good>=9&&level>0){level--;reset();return true;}
+        return false;
+    }
 }

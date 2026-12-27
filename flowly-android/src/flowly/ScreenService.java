@@ -168,15 +168,20 @@ public final class ScreenService extends Service {
         byte[] data=new byte[copy.remaining()];copy.get(data);return data;
     }
 
-    private static final class Encoder {
+    private final class Encoder {
         int w,h;
         MediaCodec codec;
         Surface surface;
+        int ceiling;
+        boolean dynamic;
         void open(Point p,int mode,int fps,boolean desktop,boolean usb) throws Exception {
             int edge=new int[]{960,1280,1920}[mode];
             int shortSide=new int[]{540,720,1080}[mode];
             int bitrate=FrameRate.bitrate(mode,fps);
             if(desktop&&usb)bitrate=new int[]{8000000,15000000,28000000}[mode]*(fps>=60?4:3)/4;
+            if(fps>60)bitrate=(int)(bitrate*(fps==120?1.52:1.28));
+            if(desktop&&usb&&History.prefs(getApplicationContext()).getBoolean("sharpUsb",false))
+                bitrate=Math.min(64000000,(int)(bitrate*1.6));
             float scale=Math.min(1f,Math.min(edge/(float)Math.max(p.x,p.y),shortSide/(float)Math.min(p.x,p.y)));
             w=Math.max(32,Math.round(p.x*scale/16f)*16);
             h=Math.max(32,Math.round(p.y*scale/16f)*16);
@@ -202,6 +207,11 @@ public final class ScreenService extends Service {
                 if(video!=null&&!video.areSizeAndRateSupported(w,h,fps))
                     throw new IllegalArgumentException("Frame rate unsupported at this resolution");
             }
+            int max=codec.getCodecInfo().getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                .getVideoCapabilities().getBitrateRange().getUpper();
+            ceiling=Math.min(bitrate,max);
+            f.setInteger(MediaFormat.KEY_BIT_RATE,ceiling);
+            dynamic=History.prefs(getApplicationContext()).getBoolean("adaptiveRate",true);
             codec.configure(f,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
             surface=codec.createInputSurface();
             codec.start();
@@ -218,6 +228,7 @@ public final class ScreenService extends Service {
     private void encode(Session s){
         VirtualDisplay display=null;
         Encoder enc=null;
+        StreamBudget budget=new StreamBudget();
         int mode=-1,rate=-1;
         Point current=new Point();
         MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
@@ -235,6 +246,7 @@ public final class ScreenService extends Service {
                     if(enc!=null)enc.close();
                     current=next;mode=s.quality;rate=s.rateIndex;
                     int attempt=rate;
+                    budget=new StreamBudget();
                     for(;;){
                         enc=new Encoder();
                         try{
@@ -248,7 +260,8 @@ public final class ScreenService extends Service {
                             break;
                         }catch(Exception problem){
                             enc.close();enc=null;
-                            if(++attempt<FrameRate.RATES.length)continue;
+                            attempt=FrameRate.slower(attempt);
+                            if(attempt>=0)continue;
                             if(mode==0)throw problem;
                             attempt=rate;mode--;s.quality=mode;
                         }
@@ -298,11 +311,15 @@ public final class ScreenService extends Service {
                     if(!s.closed&&!s.hidden){
                         boolean key=(info.flags&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0;
                         if(skipUntilSync&&!key)continue;
-                        if(!s.link.readyVideo(key?95:38)){
-                            skipUntilSync=true;s.requestFrame=true;continue;
+                        long writeStart=System.nanoTime();
+                        skipUntilSync=!s.link.readyVideo(key?95:38);
+                        if(!skipUntilSync)s.link.frame(bytes,info.size,info.presentationTimeUs,info.flags);
+                        if(enc.dynamic&&budget.sample(writeStart,skipUntilSync)){
+                            Bundle settings=new Bundle();
+                            settings.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE,(int)((long)enc.ceiling*budget.percent()/100));
+                            try{codec.setParameters(settings);}catch(RuntimeException refused){enc.dynamic=false;}
                         }
-                        skipUntilSync=false;
-                        s.link.frame(bytes,info.size,info.presentationTimeUs,info.flags);
+                        if(skipUntilSync){s.requestFrame=true;continue;}
                         s.videoStarted();
                         if(s.allowInput&&s.inputGrant==0&&confirmedSize){
                             Point screen=TouchService.realSize(getSystemService(WindowManager.class));

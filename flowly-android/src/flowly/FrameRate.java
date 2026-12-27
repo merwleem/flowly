@@ -2,8 +2,11 @@ package ru.merwleem.flowly;
 
 /** Desired cap and measured throughput are different on static or busy screens. */
 final class FrameRate {
-    static final int[] RATES={60,30,20};
+    static final int[] RATES={60,30,20,90,120};
     static int index(int value){return value>=0&&value<RATES.length?value:0;}
+    static int slower(int index){
+        switch(index){case 4:return 3;case 3:return 0;case 0:return 1;case 1:return 2;default:return -1;}
+    }
     static int bitrate(int quality,int fps){
         return fps>=60?new int[]{2500000,5600000,10800000}[quality]:
                 new int[]{1350000,3300000,6500000}[quality];

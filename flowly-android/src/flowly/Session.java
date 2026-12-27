@@ -581,7 +581,7 @@ final class Session {
                     if(delay>4300&&!compatibility&&adaptive())fallback();
                     if(delay>14000){fail("Не пришло изображение с ПК. Проверьте дисплей в менеджере мониторов flowly и подключитесь заново.");return;}
                 }
-                link.signal(Link.PING);
+                link.ping();
                 SystemClock.sleep(1800);
             }
         }catch(IOException ex){if(!closed)fail(DISCONNECTED);}
@@ -601,7 +601,7 @@ final class Session {
                 int type=d.readUnsignedByte();
                 player.idle();
                 lastReply=SystemClock.elapsedRealtime();
-                if(type==Link.PING)continue;
+                if(type==Link.PING){link.stats.echo();continue;}
                 if(type==Link.AUDIO&&canControl()){
                     sound.packet(d);continue;
                 }
@@ -627,7 +627,7 @@ final class Session {
                     int size=d.readInt();
                     if(size<=0||size>Link.MAX_FRAME)throw new IOException("Bad image size");
                     if(buffer.length<size)buffer=new byte[size];
-                    d.readFully(buffer,0,size);picture(player,buffer,size);link.receivedVideo();continue;
+                    d.readFully(buffer,0,size);link.stats.video(size);picture(player,buffer,size);link.receivedVideo();continue;
                 }
                 if(type==Link.MONITOR_ERROR&&extended){
                     fail("Второй экран недоступен. На ПК откройте настройки flowly → Второй монитор. Проверьте драйвер и режим «Расширить».");return;
@@ -650,7 +650,7 @@ final class Session {
                 long time=d.readLong();int flags=d.readInt();
                 if(size<=0||size>Link.MAX_FRAME)throw new IOException("Malformed video");
                 if(buffer.length<size)buffer=new byte[size];
-                d.readFully(buffer,0,size);
+                d.readFully(buffer,0,size);link.stats.video(size);
                 player.put(buffer,size,time,flags);link.receivedVideo();
             }
         }finally{sound.close();player.release();}

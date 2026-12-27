@@ -102,7 +102,7 @@ final class Media {
         DataInputStream d=f.link.in;
         while(!f.closed){
             int t=d.readUnsignedByte();
-            if(t==Link.PING)continue;
+            if(t==Link.PING){f.link.stats.echo();continue;}
             if(t==Link.END||t==Link.DENY){f.stop(t==Link.END?"Показ завершён":"Показ отклонён");return;}
             if(t==Link.CONTROL){f.grant=d.readLong();f.ui.later(f,()->f.ui.control(f));continue;}
             if(t==Link.AUDIO){audio(bytes(d.readUnsignedShort(),3840));continue;}
@@ -114,7 +114,7 @@ final class Media {
             }
             f.check(t==Link.FRAME&&feed!=null);
             int size=d.readInt();d.readLong();int flags=d.readInt();
-            byte[] data=bytes(size,Link.MAX_FRAME);
+            byte[] data=bytes(size,Link.MAX_FRAME);f.link.stats.video(size);
             f.link.receivedVideo();
             boolean key=(flags&1)!=0;
             if(key&&fast)pending.clear();
@@ -133,6 +133,10 @@ final class Media {
     int target,frames;
     long sample;
     boolean dxgi;
+    final StreamBudget budget=new StreamBudget();
+    final boolean adaptiveRate=App.pref.getBoolean("adaptiveRate",true);
+    boolean retune;
+    long tuneAfter;
     void capture()throws Exception{
         Rectangle screen=f.display==null?DisplayTarget.primaryPixels(primary):f.display.area;
         if(f.pointer!=null)f.pointer.captureBounds(screen);
@@ -141,7 +145,7 @@ final class Media {
         if(f.adaptive)limit=Math.min(limit,Math.max(640,f.clientWidth));
         double ratio=Math.min(Math.sqrt(2304000.0/sw/sh),Math.min(1,limit/(double)Math.max(sw,sh)));
         width=Math.max(32,(int)(sw*ratio)/2*2);height=Math.max(32,(int)(sh*ratio)/2*2);
-        target=f.extended&&App.monitorFPS()>0?App.monitorFPS():new int[]{60,30,20,45}[App.pref.getInt("fps",0)];
+        target=f.extended&&App.monitorFPS()>0?App.monitorFPS():new int[]{60,30,20,45,90,120}[App.pref.getInt("fps",0)];
         if(f.sound)work(()->Loopback.capture(f));
         if(f.adaptive){
             f.lastPaint=System.nanoTime();
@@ -240,7 +244,13 @@ final class Media {
         finally{api.CloseHandle(pipe);}
     }
     void capturePipe(boolean gpu,boolean raw,int sw,int sh)throws Exception{
-        capturePipe(gpu,raw,sw,sh,false);
+        // Each encoder starts with an IDR and inline SPS/PPS at the same size.
+        // Keep the receiver, input grant and virtual display alive across changes.
+        do{
+            retune=false;needKey=true;
+            tuneAfter=System.nanoTime()+3000000000L;
+            capturePipe(gpu,raw,sw,sh,false);
+        }while(retune&&!f.closed&&!f.compatibility);
     }
     void capturePipe(boolean gpu,boolean raw,int sw,int sh,boolean jpeg)throws Exception{
         dxgi=gpu;
@@ -259,9 +269,17 @@ final class Media {
         String peak=f.wired?(width>1500?(target>60?"64M":"42M"):(target>60?"36M":"24M")):
             target>60?(width>1500?"18M":"12M"):(width>1500?"11M":"7M");
         String budget=f.wired?(width>1500?"9M":"5M"):f.extended?"750k":"2M";
+        boolean sharp=f.wired&&App.pref.getBoolean("sharpUsb",false);
+        if(sharp){
+            peak=target>60?"96M":"72M";budget="15M";
+        }
+        int percent=this.budget.percent();
+        int maxMbps=Integer.parseInt(peak.substring(0,peak.length()-1));
+        peak=Math.max(2,maxMbps*percent/100)+"M";
+        int crf=(sharp?13:f.wired?17:target>=45?25:23)+(100-percent)/9;
         if(jpeg)Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","mjpeg","-threads","2","-q:v",f.wired?"3":"6","-pix_fmt","yuvj420p","-flush_packets","1","-f","mjpeg","pipe:1");
         else Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","libx264","-profile:v","baseline",
-            "-threads","4","-preset","ultrafast","-tune","zerolatency","-crf",f.wired?"17":target>=45?"25":"23","-maxrate",peak,"-bufsize",budget,
+            "-threads","4","-preset","ultrafast","-tune","zerolatency","-crf",""+crf,"-maxrate",peak,"-bufsize",budget,
             "-x264-params","aud=1:repeat-headers=1:keyint="+Math.max(10,target/2)+":scenecut=0:bframes=0",
             "-flush_packets","1","-f","h264","pipe:1");
         Pipes api=raw?com.sun.jna.Native.load("kernel32",Pipes.class):null;
@@ -302,7 +320,7 @@ final class Media {
                     int v=chunk[j]&255;
                     if(header&&(v&31)==9&&n>6){
                         int cut=n-3;if(cut>0&&buf[cut-1]==0)cut--;
-                        if(cut>0){accessUnit(buf,cut);System.arraycopy(buf,cut,buf,0,n-cut);n-=cut;}
+                        if(cut>0){accessUnit(buf,cut);if(retune)return;System.arraycopy(buf,cut,buf,0,n-cut);n-=cut;}
                     }
                     header=v==1&&zeros>=2;zeros=v==0?zeros+1:0;
                     f.check(n<buf.length);buf[n++]=(byte)v;
@@ -338,15 +356,18 @@ final class Media {
         if(f.paused){needKey=true;return;}
         if(needKey&&!key)return;
         // Never feed P slices if the decoder has missed their reference frame.
-        if(!f.link.readyVideo(key?95:38)){needKey=true;return;}
-        needKey=false;
-        f.link.frame(a,n,System.nanoTime()/1000,key?1:0);
+        long writeStart=System.nanoTime();
+        boolean missed=!f.link.readyVideo(key?95:38);
+        needKey=missed;
+        if(!missed)f.link.frame(a,n,writeStart/1000,key?1:0);
+        if(adaptiveRate&&writeStart>tuneAfter&&budget.sample(writeStart,missed))retune=true;
+        if(missed)return;
         frames++;long now=System.nanoTime();
         if(now-sample>=1000000000L){
             long fps=Math.round(frames*1e9/(now-sample));sample=now;frames=0;
             DesktopPointer active=f.pointer;
             String control=f.controlApproved?(active==null?"Управление включено":active.controlStatus()):"Только показ";
-            f.status((dxgi?"DXGI":"GDI")+"   ·   "+width+" × "+height+"   ·   "+fps+" / "+target+" кадр/с   ·   "+control);
+            f.status((dxgi?"DXGI":"GDI")+"   ·   "+width+" × "+height+"   ·   "+fps+" / "+target+" кадр/с   ·   "+(adaptiveRate?"Авто "+budget.percent()+"%   ·   ":"")+control);
         }
     }
 }

@@ -30,7 +30,8 @@ final class Colors {
     }
     Colors(Context c,int choice,boolean dark){
         seed=seed(c,choice);
-        system=choice==0&&Build.VERSION.SDK_INT>=31;
+        int style=History.prefs(c).getInt("scheme",0);
+        system=style==0&&choice==0&&Build.VERSION.SDK_INT>=31;
         Hct source=Hct.fromInt(seed);
         if(system){
             scheme=new DynamicScheme(source,Variant.TONAL_SPOT,dark,0,
@@ -39,12 +40,15 @@ final class Colors {
                     TonalPalette.fromInt(c.getColor(android.R.color.system_accent3_500)),
                     TonalPalette.fromInt(c.getColor(android.R.color.system_neutral1_500)),
                     TonalPalette.fromInt(c.getColor(android.R.color.system_neutral2_500)));
-        }else scheme=choice==0?new SchemeTonalSpot(source,dark,0):new SchemeVibrant(source,dark,0);
+        }else if(style==1)scheme=new SchemeExpressive(source,dark,0);
+        else if(style==2)scheme=new SchemeTonalSpot(source,dark,0);
+        else if(style==3)scheme=new SchemeMonochrome(source,dark,0);
+        else scheme=choice==0?new SchemeTonalSpot(source,dark,0):new SchemeVibrant(source,dark,0);
         primary=system?c.getColor(dark?android.R.color.system_accent1_200:android.R.color.system_accent1_600):scheme.getPrimary();
         onPrimary=system?c.getColor(dark?android.R.color.system_accent1_800:android.R.color.system_accent1_0):scheme.getOnPrimary();
         container=system?c.getColor(dark?android.R.color.system_accent1_700:android.R.color.system_accent1_100):scheme.getPrimaryContainer();
         onContainer=scheme.getOnPrimaryContainer();
-        bunny=new BunnyPalette(seed,dark);
+        bunny=new BunnyPalette(style==3?scheme.getPrimary():style==1?scheme.primaryPalette.tone(55):seed,dark);
         background=bunny.surface;foreground=scheme.getOnSurface();
         soft=scheme.getSurfaceContainer();
         muted=scheme.getOnSurfaceVariant();

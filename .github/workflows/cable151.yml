@@ -18,13 +18,13 @@ jobs:
       - uses: actions/checkout@v5
       - id: apply
         run: |
-          if [ -f ink151.patch ]; then
-            echo 'f466309a1c1fe6fb27c12261255f3184eafcf8694cc67bc3829733c3a902fac1  ink151.patch' | sha256sum -c -
-            git apply --index --whitespace=nowarn ink151.patch
-            git rm ink151.patch
+          if [ -f ticket151.patch ]; then
+            echo 'c9a18817fe8d4acc0b46f45c8bbdec03e686c7c84788be92f5e4235035bba9a0  ticket151.patch' | sha256sum -c -
+            git apply --index --whitespace=nowarn ticket151.patch
+            git rm ticket151.patch
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Передавать нажатие активного пера с Android в Windows Ink' -m 'Co-authored-by: Codex <codex@openai.com>'
+            git commit -m 'Согласовать формат одноразового ключа USB с протоколом flowly' -m 'Co-authored-by: Codex <codex@openai.com>'
             git push origin HEAD:main
           fi
           echo "rev=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -35,7 +35,7 @@ jobs:
           asset=$(gh api repos/merwleem/flowly/releases --jq '.[]|select(.draft and (.name|startswith("flowly 2.15.1 ")))|.assets[]|select(.name=="flowly-2.15.1-stable.apk")|.id')
           [[ "$asset" =~ ^[0-9]+$ ]]
           gh api -H 'Accept: application/octet-stream' "repos/merwleem/flowly/releases/assets/$asset" > flowly-2.15.1-stable.apk
-          echo 'ca1932314a30a79b1c311ace5f364bc58a814cd73777dc134466f122e2f216c5  flowly-2.15.1-stable.apk' | sha256sum -c -
+          echo 'a526551899e79b6d9ae2fca1bf3a0774ad5fa0d4ef82ea8d0d07a44b8e3ad943  flowly-2.15.1-stable.apk' | sha256sum -c -
       - uses: actions/upload-artifact@v6
         with:
           name: signed-apk
@@ -151,7 +151,7 @@ jobs:
           REV=${{ needs.signed.outputs.rev }}
           id=$(gh api repos/merwleem/flowly/releases --jq '.[]|select(.draft and (.name|startswith("flowly 2.15.1 ")))|.id')
           [[ "$id" =~ ^[0-9]+$ ]]
-          echo 'ca1932314a30a79b1c311ace5f364bc58a814cd73777dc134466f122e2f216c5  flowly-2.15.1-stable.apk' | sha256sum -c -
+          echo 'a526551899e79b6d9ae2fca1bf3a0774ad5fa0d4ef82ea8d0d07a44b8e3ad943  flowly-2.15.1-stable.apk' | sha256sum -c -
           python3 tools/update-index.py flowly-2.15.1-stable.apk flowly-2.15.1-Windows-x64-Setup.exe
           for file in flowly-2.15.1-Windows-x64-Setup.exe flowly-updates.json; do
             gh api --method POST -H 'Content-Type: application/octet-stream' "https://uploads.github.com/repos/merwleem/flowly/releases/$id/assets?name=$file" --input "$file" --jq .name

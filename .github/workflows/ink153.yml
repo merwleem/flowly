@@ -1,0 +1,91 @@
+name: flowly 2.15.3 USB
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ink153.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signed:
+    if: github.repository == 'merwleem/flowly' && github.actor == 'merwleem'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      rev: ${{ steps.apply.outputs.rev }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: apply
+        run: |
+          if [ -f flowly153.patch ]; then
+            echo 'd325d4ad12979384d8fa2ca87880c1c14e5410d9b997b28db807f59c24cdc564  flowly153.patch' | sha256sum -c -
+            git apply --index --whitespace=nowarn flowly153.patch
+            git rm flowly153.patch
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Улучшить чёткость USB, обработку пера и предпросмотр на планшете' -m 'Co-authored-by: Codex <codex@openai.com>'
+            git push origin HEAD:main
+          fi
+          echo "rev=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/merwleem/flowly/releases --jq '.[]|select(.draft and (.name|startswith("flowly 2.15.3 ")))|[.tag_name,.id,.assets[].name]'
+          asset=$(gh api repos/merwleem/flowly/releases --jq '.[]|select(.draft and (.name|startswith("flowly 2.15.3 ")))|.assets[]|select(.name=="flowly-2.15.3-stable.apk")|.id')
+          [[ "$asset" =~ ^[0-9]+$ ]]
+          gh api -H 'Accept: application/octet-stream' "repos/merwleem/flowly/releases/assets/$asset" > flowly-2.15.3-stable.apk
+          echo '5ec05196deae62b859dfbfae7ed9ade77867ae9cb417308be0d0543f95c7f494  flowly-2.15.3-stable.apk' | sha256sum -c -
+      - uses: actions/upload-artifact@v6
+        with:
+          name: signed-apk
+          path: flowly-2.15.3-stable.apk
+          retention-days: 1
+  windows:
+    needs: signed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.signed.outputs.rev }}
+          persist-credentials: false
+      - run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"; export PATH="$JAVA_HOME/bin:$PATH"
+          sudo apt-get -qq update
+          sudo apt-get install -y -qq nsis imagemagick gcc-mingw-w64-x86-64 mingw-w64-common
+          bash flowly-windows/build.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-setup
+          path: flowly-2.15.3-Windows-x64-Setup.exe
+          if-no-files-found: error
+  publish:
+    needs: [signed, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.signed.outputs.rev }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-setup
+      - uses: actions/download-artifact@v7
+        with:
+          name: signed-apk
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          REV=${{ needs.signed.outputs.rev }}
+          id=$(gh api repos/merwleem/flowly/releases --jq '.[]|select(.draft and (.name|startswith("flowly 2.15.3 ")))|.id')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo '5ec05196deae62b859dfbfae7ed9ade77867ae9cb417308be0d0543f95c7f494  flowly-2.15.3-stable.apk' | sha256sum -c -
+          python3 tools/update-index.py flowly-2.15.3-stable.apk flowly-2.15.3-Windows-x64-Setup.exe
+          for file in flowly-2.15.3-Windows-x64-Setup.exe flowly-updates.json; do
+            gh api --method POST -H 'Content-Type: application/octet-stream' "https://uploads.github.com/repos/merwleem/flowly/releases/$id/assets?name=$file" --input "$file" --jq .name
+          done
+          gh api -X PATCH "repos/merwleem/flowly/releases/$id" -f tag_name=v2.15.3 -f target_commitish="$REV" -F draft=false -f make_latest=true --jq .html_url

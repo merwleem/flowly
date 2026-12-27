@@ -14,6 +14,11 @@ final class DesktopPointer {
     private Rectangle pixels;
     private volatile long inkUntil;
     private long retryAt;
+    private volatile long inkStatusUntil;
+    private volatile String inkStatus="";
+    String controlStatus(){
+        return System.nanoTime()<inkStatusUntil?inkStatus:"Управление включено";
+    }
     synchronized void captureBounds(Rectangle capture){pixels=new Rectangle(capture);}
     boolean inkVisible(){return inkUntil!=0&&System.nanoTime()<inkUntil;}
     private int startX,startY,mode;
@@ -76,11 +81,17 @@ final class DesktopPointer {
                     pen.sample(e,pixels.x+Math.round(e.xy[0]*(pixels.width-1)),
                                  pixels.y+Math.round(e.xy[1]*(pixels.height-1)));
                     inkUntil=pen.inRange?now+1400000000L:0;
+                    if(pen.inRange){
+                        inkStatus=pen.contact?"Windows Ink · "+Math.round((e.duration&~Touch.ERASER)*100f/1024)+"%":"Windows Ink · Наведение";
+                        inkStatusUntil=now+1800000000L;
+                    }
                 }
             }catch(RuntimeException|LinkageError failure){
                 if(pen!=null){pen.close();pen=null;}
                 inkUntil=0;retryAt=now+250000000L;
-                owner.status("Windows Ink · "+failure.getMessage());
+                inkStatus="Windows Ink · "+failure.getMessage();
+                inkStatusUntil=now+6000000000L;
+                owner.status(inkStatus);
             }
             return;
         }

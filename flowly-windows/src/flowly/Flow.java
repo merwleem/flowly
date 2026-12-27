@@ -111,7 +111,7 @@ final class Flow {
                     if(extended){
                         status("Подключаем второй монитор…");
                         try{
-                            display=DisplayTarget.open(clientWidth,clientHeight);
+                            display=DisplayTarget.open(clientWidth,clientHeight,wired);
                             lastContact=System.nanoTime();
                             work(()->{
                                 while(!closed){

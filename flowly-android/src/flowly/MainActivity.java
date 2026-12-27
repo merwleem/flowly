@@ -82,9 +82,9 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(s!=null&&!s.monitor&&!s.host&&s.joined&&!s.trusted.isEmpty()&&s.phase==CHECK&&readyToWatch())s.foreground.countDown();
     }
     @Override public void onWindowFocusChanged(boolean focus){
-        super.onWindowFocusChanged(focus);if(focus)unlockViewer();
+        super.onWindowFocusChanged(focus);if(focus)unlockViewer();else stopViewerInput();
     }
-    @Override protected void onPause(){resumed=false;stopCable();super.onPause();}
+    @Override protected void onPause(){stopViewerInput();resumed=false;stopCable();super.onPause();}
 
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){
@@ -1682,7 +1682,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.15.2",14,muted,450),24);
+        add(right,center("flowly  ·  2.15.3",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1730,7 +1730,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
     }
     private void about(){
-        sheet("О программе","flowly 2.15.2  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.15.3  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -2147,6 +2147,10 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Понятно",Art.CHECK,primary,onPrimary,this::back),18);
     }
     private Dialog desktopGuide;
+    private RemoteInput viewerInput;
+    private void stopViewerInput(){
+        if(viewerInput!=null)viewerInput.stop();
+    }
     private void showDesktopGuide(Session s){
         if(!s.desktop()||Session.active!=s||s.closed||watch==null||isFinishing()||isDestroyed()||desktopGuide!=null)return;
         wheelUsed=true;
@@ -2164,7 +2168,19 @@ public final class MainActivity extends Activity implements Session.Ui {
     private void viewer(Session s){
         sliding=false;dock=0;rail=null;side=false;barTap=false;
         driving=false;wheelUsed=false;manualRotation=false;inputSeen=false;
-        watch=new FrameLayout(this);watch.setBackgroundColor(Color.BLACK);
+        RemoteInput remote=new RemoteInput(s);
+        viewerInput=remote;
+        watch=new FrameLayout(this){
+            @Override public boolean dispatchHoverEvent(MotionEvent event){
+                return remote.hover(event)||super.dispatchHoverEvent(event);
+            }
+            @Override public PointerIcon onResolvePointerIcon(MotionEvent event,int index){
+                if(driving&&s.inputGrant!=0&&remote.penTool(event,index)&&remote.overVideo(event.getX(index),event.getY(index)))
+                    return PointerIcon.getSystemIcon(getContext(),PointerIcon.TYPE_NULL);
+                return super.onResolvePointerIcon(event,index);
+            }
+        };
+        watch.setBackgroundColor(Color.BLACK);
         root.addView(watch,new FrameLayout.LayoutParams(MATCH,MATCH));
         display=new FrameLayout(this);
         SurfaceView videoSurface=new SurfaceView(this);
@@ -2192,9 +2208,8 @@ public final class MainActivity extends Activity implements Session.Ui {
         watch.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)fitVideo();});
         watch.setOnClickListener(v->{wheelUsed=true;fullscreen(!full);});
         watch.setMotionEventSplittingEnabled(false);
-        RemoteInput remote=new RemoteInput(s);
         watch.setOnTouchListener(remote);
-        watch.setOnHoverListener(remote::hover);
+        if(s.desktop()&&s.link.penInput)remote.addPreview(watch);
         topWatch=row();pad(topWatch,8,10);
         LinearLayout top=row();top.setBackground(round(overlayPanel,30));pad(top,14,10);
         icon(top,Art.CAST,accent,20);space(top,9);
@@ -2265,9 +2280,9 @@ public final class MainActivity extends Activity implements Session.Ui {
             if(s.desktop()&&s.link.penInput){
                 boolean ink=prefs.getBoolean("inkOnly",false);
                 add(col,toggle(Art.TOUCH,"Режим пера Windows Ink",
-                    "Включите, если планшет определяет перо как палец. Касания тоже будут рисовать. Нажим зависит от устройства.",
+                    "Если планшет выдаёт перо за мышь или палец, включите этот режим. Любое касание будет рисовать. Нажим зависит от устройства.",
                     ink,()->{
-                        prefs.edit().putBoolean("inkOnly",!ink).apply();
+                        stopViewerInput();prefs.edit().putBoolean("inkOnly",!ink).apply();
                         dlg.dismiss();
                         toast(ink?"Автоопределение пера":"Windows Ink для всех касаний");
                     }),10);
@@ -2327,7 +2342,7 @@ public final class MainActivity extends Activity implements Session.Ui {
                 toast("Выберите «Показ и управление» на передающем устройстве при подключении.");
                 return;
             }
-            if(driving&&s.desktop())s.sendTouch(new Touch(s.inputGrant,Touch.CANCEL,0,new float[0]));
+            if(driving)stopViewerInput();
             driving=!driving;
             if(driving){
                 fullscreen(true);
@@ -2397,7 +2412,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             inputSeen=true;
             fullscreen(false);toast("Доступно управление. Нажмите значок касания.");
         }else if(s.inputGrant==0&&inputSeen){
-            driving=false;inputSeen=false;fullscreen(false);toast("Управление отключено на другом устройстве.");
+            stopViewerInput();driving=false;inputSeen=false;fullscreen(false);toast("Управление отключено на другом устройстве.");
         }
         controlBar(s);
     }
@@ -2485,28 +2500,96 @@ public final class MainActivity extends Activity implements Session.Ui {
             pts[n++]=a;pts[n++]=b;
         }
         private int penId=-1,penValue;
-        private boolean penTool(MotionEvent e,int index){
-            int tool=e.getToolType(index);
-            if(!session.desktop()||!session.link.penInput)return false;
-            return tool==MotionEvent.TOOL_TYPE_STYLUS||tool==MotionEvent.TOOL_TYPE_ERASER||
-                (index==0&&(prefs.getBoolean("inkOnly",false)||
-                  (tool!=MotionEvent.TOOL_TYPE_FINGER&&e.isFromSource(android.view.InputDevice.SOURCE_STYLUS))));
-        }
+        private View tip;
+        private int radius,hoverDevice=-1,hoverTool;
+        private long hoverTime,hoverGrant;
+        private float hoverX,hoverY;
         private boolean hovering;
-        boolean hover(View v,MotionEvent e){
-            if(!driving||display==null||session.inputGrant==0||session.closed||sliding||
-                !session.link.inkV2||held||e.getPointerCount()==0||!penTool(e,0))return false;
-            if(e.getToolType(0)==MotionEvent.TOOL_TYPE_MOUSE)return false;
-            float x=e.getX()-display.getX(),y=e.getY()-display.getY();
-            int w=display.getWidth(),h=display.getHeight();
-            if(e.getActionMasked()==MotionEvent.ACTION_HOVER_EXIT||x<0||y<0||x>=w||y>=h){
-                if(hovering)session.sendTouch(new Touch(session.inputGrant,Touch.PEN_LEAVE,0,new float[]{0,0}));
-                hovering=false;return true;
+        private final Runnable leave=this::endHover;
+        private final Runnable stationary=new Runnable(){
+            public void run(){
+                if(!hovering||!driving||!hasWindowFocus()||session.closed||session.inputGrant!=hoverGrant||
+                        sliding||!overVideo(hoverX,hoverY)){endHover();return;}
+                sendHover();
             }
-            hovering=true;
-            session.sendTouch(new Touch(session.inputGrant,Touch.PEN_HOVER,
-                e.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER?Touch.ERASER:0,
-                new float[]{Touch.unit(x,0,w),Touch.unit(y,0,h)}));
+        };
+        void addPreview(FrameLayout parent){
+            radius=Math.max(5,d(6));
+            tip=new View(MainActivity.this){
+                final Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);
+                @Override protected void onDraw(Canvas c){
+                    brush.setColor(0xe6111825);c.drawCircle(radius,radius,radius*.92f,brush);
+                    brush.setColor(0xffffffff);c.drawCircle(radius,radius,radius*.70f,brush);
+                    brush.setColor(0xff1967d2);c.drawCircle(radius,radius,radius*.39f,brush);
+                }
+            };
+            tip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            tip.setVisibility(View.INVISIBLE);
+            parent.addView(tip,new FrameLayout.LayoutParams(2*radius,2*radius,Gravity.TOP|Gravity.LEFT));
+        }
+        boolean overVideo(float x,float y){
+            return display!=null&&x>=display.getX()&&y>=display.getY()&&
+                    x<display.getX()+display.getWidth()&&y<display.getY()+display.getHeight();
+        }
+        private boolean penTool(MotionEvent e,int index){
+            if(!session.desktop()||!session.link.penInput||index<0||index>=e.getPointerCount())return false;
+            int tool=e.getToolType(index);
+            if(tool==MotionEvent.TOOL_TYPE_STYLUS||tool==MotionEvent.TOOL_TYPE_ERASER)return true;
+            if(index!=0)return false;
+            if(prefs.getBoolean("inkOnly",false)||e.isFromSource(InputDevice.SOURCE_STYLUS)||
+                    e.isFromSource(InputDevice.SOURCE_BLUETOOTH_STYLUS))return true;
+            // Some digitizers change tool type between HOVER_EXIT and DOWN.
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN&&hoverTime>0&&e.getDeviceId()==hoverDevice&&
+                    e.getEventTime()>=hoverTime&&e.getEventTime()-hoverTime<180&&
+                    Math.hypot(e.getX()-hoverX,e.getY()-hoverY)<d(26))return true;
+            if(!session.extended)return false;
+            InputDevice device=e.getDevice();
+            if(device==null||device.isVirtual())return false;
+            if(device.supportsSource(InputDevice.SOURCE_STYLUS)&&tool!=MotionEvent.TOOL_TYPE_FINGER)return true;
+            // Integrated pen emulation can expose only a mouse pointer. Leave USB/BT mice alone.
+            return Build.VERSION.SDK_INT>=29&&!device.isExternal()&&
+                (tool==MotionEvent.TOOL_TYPE_MOUSE||tool==MotionEvent.TOOL_TYPE_UNKNOWN&&e.isFromSource(InputDevice.SOURCE_MOUSE));
+        }
+        private void hideTip(){
+            handler.removeCallbacks(stationary);handler.removeCallbacks(leave);
+            if(tip!=null)tip.setVisibility(View.INVISIBLE);
+        }
+        private void endHover(){
+            hideTip();
+            if(hovering&&session.link!=null&&session.link.inkV2)
+                session.sendTouch(new Touch(hoverGrant,Touch.PEN_LEAVE,0,new float[]{0,0}));
+            hovering=false;
+        }
+        void stop(){
+            endHover();hoverTime=0;
+            if(held)lift();
+            forwardGesture=false;
+        }
+        private void sendHover(){
+            if(!session.link.inkV2)return;
+            session.sendTouch(new Touch(hoverGrant,Touch.PEN_HOVER,hoverTool,
+                new float[]{Touch.unit(hoverX,display.getX(),display.getWidth()),
+                            Touch.unit(hoverY,display.getY(),display.getHeight())}));
+            handler.removeCallbacks(stationary);handler.postDelayed(stationary,500);
+        }
+        boolean hover(MotionEvent e){
+            if(!driving||display==null||tip==null||session.inputGrant==0||session.closed||sliding||held||e.getPointerCount()==0)return false;
+            if(e.getActionMasked()==MotionEvent.ACTION_HOVER_EXIT){
+                if(!hovering||hoverDevice!=e.getDeviceId())return false;
+                hoverTime=e.getEventTime();hideTip();
+                handler.postDelayed(leave,75);return true;
+            }
+            if(!penTool(e,0)||!overVideo(e.getX(),e.getY())){
+                if(hovering)endHover();
+                return false;
+            }
+            handler.removeCallbacks(leave);
+            hovering=true;hoverGrant=session.inputGrant;hoverTime=e.getEventTime();
+            hoverDevice=e.getDeviceId();hoverX=e.getX();hoverY=e.getY();
+            hoverTool=e.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER?Touch.ERASER:0;
+            tip.setX(hoverX-radius);tip.setY(hoverY-radius);
+            tip.setVisibility(View.VISIBLE);
+            sendHover();
             return true;
         }
         private void penSample(MotionEvent e,int index,int history,int kind){
@@ -2523,11 +2606,16 @@ public final class MainActivity extends Activity implements Session.Ui {
             held=kind!=Touch.PEN_UP;
             handler.removeCallbacks(refresh);
             if(held)handler.postDelayed(refresh,350);
-            else{penId=-1;ignored=true;}
+            else{
+                penId=-1;ignored=true;
+                if(session.link.inkV2){
+                    hoverGrant=grant;hovering=true;handler.postDelayed(leave,120);
+                }
+            }
         }
         private void beginPen(MotionEvent e,int index){
             if(held)lift();
-            ignored=false;inside=true;streaming=true;hovering=false;
+            hideTip();hoverTime=0;ignored=false;inside=true;streaming=true;hovering=false;
             watch.requestUnbufferedDispatch(e);
             grant=session.inputGrant;penId=e.getPointerId(index);down=e.getEventTime();
             penSample(e,index,-1,Touch.PEN_DOWN);
@@ -2564,6 +2652,7 @@ public final class MainActivity extends Activity implements Session.Ui {
                 width=display.getWidth();height=display.getHeight();
                 inside=startX>=originX&&startY>=originY&&startX<originX+width&&startY<originY+height;
                 if(inside&&penTool(e,0)){beginPen(e,0);return true;}
+                endHover();hoverTime=0;
                 grant=session.inputGrant;down=e.getEventTime();n=0;
                 addPoint(startX,startY);
                 streaming=inside&&session.link.liveGestures;
@@ -2600,6 +2689,9 @@ public final class MainActivity extends Activity implements Session.Ui {
                 float x=e.getX(index),y=e.getY(index);
                 if(x>=originX&&x<originX+width&&y>=originY&&y<originY+height)beginPen(e,index);
                 return true;
+            }
+            if(event==MotionEvent.ACTION_MOVE&&e.getPointerCount()==1&&penTool(e,0)){
+                beginPen(e,0);return true;
             }
             if(streaming&&session.link.multi){multi(e);return true;}
             double distance=Math.hypot(e.getX()-startX,e.getY()-startY);
@@ -2673,6 +2765,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     }
     private boolean sliding;
     private void slideVideo(){
+        stopViewerInput();
         if(display==null||watch==null)return;
         float from=display.getX();
         fitVideo();
@@ -2771,6 +2864,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         Session s=Session.active;
         if(s!=null&&tour!=null){tour.dismiss();tour=null;}
         if(s!=null&&s.monitor){
+            stopViewerInput();viewerInput=null;
             root.removeAllViews();colors();systemBars(false);inset();
             scaffold(false,false);
             title("Беспроводной монитор","Входящая трансляция доверенного устройства",Art.TV);
@@ -2785,6 +2879,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(watching&&watch!=null){resized();return;}
         if(full&&!watching)fullscreen(false);
         if(!watching&&watch!=null){
+            stopViewerInput();viewerInput=null;
             driving=false;
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         }

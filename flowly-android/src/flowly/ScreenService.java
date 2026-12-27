@@ -176,6 +176,7 @@ public final class ScreenService extends Service {
             int edge=new int[]{960,1280,1920}[mode];
             int shortSide=new int[]{540,720,1080}[mode];
             int bitrate=FrameRate.bitrate(mode,fps);
+            if(desktop&&usb)bitrate=new int[]{8000000,15000000,28000000}[mode]*(fps>=60?4:3)/4;
             float scale=Math.min(1f,Math.min(edge/(float)Math.max(p.x,p.y),shortSide/(float)Math.min(p.x,p.y)));
             w=Math.max(32,Math.round(p.x*scale/16f)*16);
             h=Math.max(32,Math.round(p.y*scale/16f)*16);
@@ -189,7 +190,7 @@ public final class ScreenService extends Service {
                 f.setInteger(MediaFormat.KEY_LATENCY,0);
                 f.setInteger(MediaFormat.KEY_OPERATING_RATE,fps);
                 f.setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-                f.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL,usb?.25f:.5f);
+                f.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL,.5f);
             }
             if(Build.VERSION.SDK_INT>=29)f.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
             f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER,100000L);
@@ -297,7 +298,7 @@ public final class ScreenService extends Service {
                     if(!s.closed&&!s.hidden){
                         boolean key=(info.flags&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0;
                         if(skipUntilSync&&!key)continue;
-                        if(!s.link.readyVideo(key?65:24)){
+                        if(!s.link.readyVideo(key?95:38)){
                             skipUntilSync=true;s.requestFrame=true;continue;
                         }
                         skipUntilSync=false;

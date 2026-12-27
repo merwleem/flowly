@@ -208,6 +208,9 @@ final class DisplayTarget implements AutoCloseable {
     }
     WString name(){return output.name;}
     static synchronized DisplayTarget open(int width,int height)throws IOException {
+        return open(width,height,false);
+    }
+    static synchronized DisplayTarget open(int width,int height,boolean wired)throws IOException {
         if(current!=null)throw new IOException("Предыдущий сеанс ещё завершается. Повторите подключение.");
         boolean woke=list().isEmpty()&&buffers.get().wakeHidden();
         IOException failure=null;
@@ -215,14 +218,14 @@ final class DisplayTarget implements AutoCloseable {
             if(attempt>0){
                 try{Thread.sleep(350L*attempt);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
             }
-            try{return connect(width,height,woke);}catch(IOException e){
+            try{return connect(width,height,woke,wired);}catch(IOException e){
                 if(!ENABLE.equals(e.getMessage())&&!SETUP.equals(e.getMessage()))throw e;
                 failure=e;
             }
         }
         throw failure;
     }
-    private static DisplayTarget connect(int width,int height,boolean woke)throws IOException {
+    private static DisplayTarget connect(int width,int height,boolean woke,boolean wired)throws IOException {
         if(current!=null)throw new IOException("Предыдущий сеанс ещё завершается. Повторите подключение.");
         Buffers b=buffers.get();
         ArrayList<Output> choices=new ArrayList<>();
@@ -252,7 +255,7 @@ final class DisplayTarget implements AutoCloseable {
             Rectangle r=b.mode(choice.name,REGISTRY);
             if(width>0&&height>0){
                 double best=Double.POSITIVE_INFINITY;
-                int cap=new int[]{960,1280,1920}[App.pref.getInt("quality",1)];
+                int cap=App.videoLimit(wired);
                 for(int i=0;i<512;i++){
                     Rectangle candidate=b.mode(choice.name,i);if(candidate==null)break;
                     if(candidate.width<800||candidate.width>1920||candidate.height<480||candidate.height>1200)continue;

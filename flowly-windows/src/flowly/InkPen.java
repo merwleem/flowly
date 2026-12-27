@@ -23,6 +23,7 @@ final class InkPen implements AutoCloseable {
     private final Memory data=new Memory(152);
     private Pointer device;
     private int lastX,lastY,tool;
+    private boolean deriveTip;
     boolean contact,inRange;
     private int originX,originY;
     InkPen(){
@@ -35,16 +36,19 @@ final class InkPen implements AutoCloseable {
         data.setInt(0,PT_PEN);
         data.setInt(INFO,PT_PEN);
         data.setInt(INFO+4,1);
-        data.setInt(INFO+12,flags);
+        // Keep hover, tip down, drag, tip up and out-of-range on one PT_PEN id.
+        data.setInt(INFO+12,deriveTip?flags&~FIRST_BUTTON:flags);
+        if(!deriveTip)data.setInt(INFO+88,(flags&DOWN)!=0?1:(flags&UP)!=0?2:0);
         data.setInt(INFO+32,lastX);data.setInt(INFO+36,lastY);
         data.setInt(INFO+48,lastX);data.setInt(INFO+52,lastY);
         data.setInt(PEN,tool);data.setInt(PEN+4,PEN_MASK_PRESSURE);data.setInt(PEN+8,pressure);
         if(api.InjectSyntheticPointerInput(device,data,1)==0){
             int error=Native.getLastError();
             // Some Windows builds derive the tip button from IN_CONTACT themselves.
-            if(error==87&&(flags&FIRST_BUTTON)!=0){
+            if(error==87&&!deriveTip&&(flags&(FIRST_BUTTON|UP))!=0){
+                data.setInt(INFO+88,0);
                 data.setInt(INFO+12,flags&~FIRST_BUTTON);
-                if(api.InjectSyntheticPointerInput(device,data,1)!=0)return;
+                if(api.InjectSyntheticPointerInput(device,data,1)!=0){deriveTip=true;return;}
                 error=Native.getLastError();
             }
             throw new IllegalStateException("Ошибка ввода пера "+error);
@@ -70,8 +74,9 @@ final class InkPen implements AutoCloseable {
                 inject(UP|IN_RANGE,0);contact=false;
                 return;
             }
+            boolean reposition=e.kind==Touch.PEN_DOWN&&(px!=lastX||py!=lastY);
             lastX=px;lastY=py;
-            if(e.kind==Touch.PEN_HOVER||!inRange){
+            if(e.kind==Touch.PEN_HOVER||!inRange||reposition){
                 inject(UPDATE|IN_RANGE,0);inRange=true;
                 if(e.kind==Touch.PEN_HOVER)return;
             }

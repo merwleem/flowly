@@ -45,7 +45,7 @@ final class Media {
     }
     void decoder(int w,int h,byte[] sps,byte[] pps)throws Exception{
         Process old=decoder;decoder=null;if(old!=null)old.destroyForcibly();
-        int max=fast?1152:2048;
+        int max=fast&&!f.wired?1152:2048;
         double scale=Math.min(1,max/(double)Math.max(w,h));
         final int outW=(int)Math.round(w*scale),outH=(int)Math.round(h*scale);
         Process p=run("-filter_threads","2","-probesize","32","-analyzeduration","0","-flags","low_delay","-thread_type","slice","-threads","2","-f","h264","-blocksize","4096","-i","pipe:0","-an","-vf","scale="+outW+":"+outH+":flags=fast_bilinear","-pix_fmt","bgr24","-fps_mode","passthrough","-threads","1","-flush_packets","1","-f","rawvideo","pipe:1");
@@ -137,7 +137,7 @@ final class Media {
         Rectangle screen=f.display==null?DisplayTarget.primaryPixels(primary):f.display.area;
         if(f.pointer!=null)f.pointer.captureBounds(screen);
         int sw=screen.width,sh=screen.height;
-        int limit=new int[]{960,1280,1920}[App.pref.getInt("quality",1)];
+        int limit=App.videoLimit(f.wired);
         if(f.adaptive)limit=Math.min(limit,Math.max(640,f.clientWidth));
         double ratio=Math.min(Math.sqrt(2304000.0/sw/sh),Math.min(1,limit/(double)Math.max(sw,sh)));
         width=Math.max(32,(int)(sw*ratio)/2*2);height=Math.max(32,(int)(sh*ratio)/2*2);
@@ -245,7 +245,7 @@ final class Media {
     void capturePipe(boolean gpu,boolean raw,int sw,int sh,boolean jpeg)throws Exception{
         dxgi=gpu;
         Rectangle area=f.display==null?new Rectangle(0,0,sw,sh):f.display.area;
-        String scale=(width==sw&&height==sh?"":"scale="+width+":"+height+":flags=fast_bilinear,")+"format=yuv420p";
+        String scale=(width==sw&&height==sh?"":"scale="+width+":"+height+":flags="+(f.wired?"bicubic,":"fast_bilinear,"))+"format=yuv420p";
         ArrayList<String> cmd=new ArrayList<>();
         String path="\\\\.\\pipe\\flowly-"+UUID.randomUUID();
         if(raw)Collections.addAll(cmd,"-filter_threads","2","-f","rawvideo","-pixel_format","bgra","-video_size",width+"x"+height,
@@ -254,10 +254,15 @@ final class Media {
             "ddagrab=output_idx=0:framerate="+target+":draw_mouse=1,hwdownload,format=bgra,"+scale);
         else Collections.addAll(cmd,"-filter_threads","2","-thread_queue_size","2","-probesize","32","-analyzeduration","0","-f","gdigrab","-framerate",""+target,"-draw_mouse","1",
             "-offset_x",Integer.toString(area.x),"-offset_y",Integer.toString(area.y),"-video_size",sw+"x"+sh,"-i","desktop","-vf",scale);
-        if(jpeg)Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","mjpeg","-threads","2","-q:v","6","-pix_fmt","yuvj420p","-flush_packets","1","-f","mjpeg","pipe:1");
+        // VBV is a bit budget, not the transport queue. A tiny VBV starves each
+        // intra frame and blurs the desktop during fast window/viewport changes.
+        String peak=f.wired?(width>1500?(target>60?"64M":"42M"):(target>60?"36M":"24M")):
+            target>60?(width>1500?"18M":"12M"):(width>1500?"11M":"7M");
+        String budget=f.wired?(width>1500?"9M":"5M"):f.extended?"750k":"2M";
+        if(jpeg)Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","mjpeg","-threads","2","-q:v",f.wired?"3":"6","-pix_fmt","yuvj420p","-flush_packets","1","-f","mjpeg","pipe:1");
         else Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","libx264","-profile:v","baseline",
-            "-threads","4","-preset","ultrafast","-tune","zerolatency","-crf",target>=45?"25":"23","-maxrate",target>60?(width>1500?"18M":"12M"):(width>1500?"11M":"7M"),"-bufsize",f.wired?(width>1500?"700k":"450k"):f.extended?"750k":"2M",
-            "-x264-params","aud=1:repeat-headers=1:keyint="+(f.wired?Math.max(6,target/5):Math.max(10,target/2))+":scenecut=0:bframes=0",
+            "-threads","4","-preset","ultrafast","-tune","zerolatency","-crf",f.wired?"17":target>=45?"25":"23","-maxrate",peak,"-bufsize",budget,
+            "-x264-params","aud=1:repeat-headers=1:keyint="+Math.max(10,target/2)+":scenecut=0:bframes=0",
             "-flush_packets","1","-f","h264","pipe:1");
         Pipes api=raw?com.sun.jna.Native.load("kernel32",Pipes.class):null;
         var pipe=raw?api.CreateNamedPipeW(new com.sun.jna.WString(path),0x80002,9,1,width*height*4,0,0,null):null;
@@ -333,13 +338,15 @@ final class Media {
         if(f.paused){needKey=true;return;}
         if(needKey&&!key)return;
         // Never feed P slices if the decoder has missed their reference frame.
-        if(!f.link.readyVideo(key?65:24)){needKey=true;return;}
+        if(!f.link.readyVideo(key?95:38)){needKey=true;return;}
         needKey=false;
         f.link.frame(a,n,System.nanoTime()/1000,key?1:0);
         frames++;long now=System.nanoTime();
         if(now-sample>=1000000000L){
             long fps=Math.round(frames*1e9/(now-sample));sample=now;frames=0;
-            f.status((dxgi?"DXGI":"GDI")+"   ·   "+width+" × "+height+"   ·   "+fps+" / "+target+" кадр/с   ·   "+(f.controlApproved?"Управление включено":"Только показ"));
+            DesktopPointer active=f.pointer;
+            String control=f.controlApproved?(active==null?"Управление включено":active.controlStatus()):"Только показ";
+            f.status((dxgi?"DXGI":"GDI")+"   ·   "+width+" × "+height+"   ·   "+fps+" / "+target+" кадр/с   ·   "+control);
         }
     }
 }

@@ -492,7 +492,7 @@ public final class App extends JFrame {
             }
             add(a,label("Можно свернуть это окно. Закрытие завершит показ.",16,FAINT),20);
             if(f.controlApproved){
-                JLabel live=label("Управление мышью разрешено",18,INK);add(a,live,20);
+                JLabel live=label("Управление разрешено",18,INK);add(a,live,20);
                 JButton revoke=button("Отключить управление",RED,INK,f::revoke);
                 revoke.addActionListener(e->{live.setText("Только показ");revoke.setVisible(false);});
                 add(a,revoke,12);
@@ -503,6 +503,10 @@ public final class App extends JFrame {
     }
     void control(Flow f){
         status.setText(f.peer+(f.grant==0?"   ·   Только просмотр":"   ·   Мышь и колесо   ·   Назад — ПКМ   ·   Домой — Home   ·   Стрелки — прокрутка"));
+    }
+    static int videoLimit(boolean wired){
+        int index=pref.getInt(wired?"usbQuality":"quality",wired?2:1);
+        return new int[]{960,1280,1920}[Math.max(0,Math.min(2,index))];
     }
     void toggleAudio(){if(job!=null){job.sound=!job.sound;mute.setText(job.sound?"Без звука":"Включить звук");}}
     void maximize(){
@@ -660,9 +664,14 @@ public final class App extends JFrame {
         }),7);
         add(a,check("near","Показывать устройство в Wi-Fi",true,this::discover),9);
         add(b,label("Трансляция",25,INK),0);
-        add(b,label("Разрешение рабочего стола",15,FAINT),14);
+        add(b,label("Разрешение рабочего стола по Wi-Fi",15,FAINT),14);
         JComboBox<String> quality=new JComboBox<>(new String[]{"Лёгкое · 960","Обычное · 1280","Чёткое · 1920"});
         quality.setSelectedIndex(pref.getInt("quality",1));quality.addActionListener(e->pref.putInt("quality",quality.getSelectedIndex()));add(b,quality,5);
+        add(b,label("Разрешение рабочего стола по USB",15,FAINT),12);
+        JComboBox<String> usbQuality=new JComboBox<>(new String[]{"Лёгкое · 960","Обычное · 1280","Чёткое · 1920"});
+        usbQuality.setSelectedIndex(pref.getInt("usbQuality",2));
+        usbQuality.addActionListener(e->pref.putInt("usbQuality",usbQuality.getSelectedIndex()));
+        add(b,usbQuality,5);
         add(b,label("Частота кадров при показе ПК",15,FAINT),12);
         JComboBox<String> rate=new JComboBox<>(new String[]{"60 кадр/с · Плавно","30 кадр/с · Баланс","20 кадр/с · Экономия","45 кадр/с · Комфорт"});
         rate.setSelectedIndex(pref.getInt("fps",0));rate.addActionListener(e->pref.putInt("fps",rate.getSelectedIndex()));add(b,rate,5);
@@ -704,7 +713,7 @@ public final class App extends JFrame {
             log.setEditable(false);log.setFont(font(15,false));log.setCaretPosition(0);
             if(JOptionPane.showOptionDialog(this,new GlidePane(log),"История трансляций",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Закрыть","Очистить"},null)==1)pref.remove("recent");
         }),8);
-        add(b,label("Обновления · 2.15.2",20,INK),17);
+        add(b,label("Обновления · 2.15.3",20,INK),17);
         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
         add(b,label("О программе",20,INK),18);

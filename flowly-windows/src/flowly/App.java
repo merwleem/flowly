@@ -874,7 +874,7 @@ public final class App extends JFrame {
             if(JOptionPane.showOptionDialog(this,new GlidePane(log),"История трансляций",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Закрыть","Очистить"},null)==1)pref.remove("recent");
         }),8);
         add(first,a,12);b=card(SOFT);
-        add(b,label("Обновления · 2.16.3",21,INK),0);
+        add(b,label("Обновления · 2.16.4",21,INK),0);
         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
         add(b,label("О программе",20,INK),18);

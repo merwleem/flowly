@@ -1279,12 +1279,46 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(!host&&action!=SHOW_SCREEN)s.requested=action;
         return s;
     }
+    private Dialog outgoing;
     private void selectPeer(Near.Peer p,String saved){
         if(!saved.isEmpty()&&medium!=2){trustedAction(saved,action==SHOW_SCREEN);return;}
-        if(action==SHOW_SCREEN){connectNear(p,true,"");return;}
-        if(near==null)return;
-        near.request(p.ip,()->handler.post(()->{if(resumed&&Session.active==null)toast("Нет ответа. Откройте flowly на втором устройстве или подключитесь по коду.");}));
-        toast("Запрос отправлен");
+        if(action==SHOW_SCREEN)connectNear(p,true,"");
+        else requestScreen(p);
+    }
+    private void requestScreen(Near.Peer p){
+        Near channel=near;
+        if(channel==null||medium==2||!availableForInvite()){
+            toast("Откройте беспроводное подключение и повторите запрос.");return;
+        }
+        if(outgoing!=null)outgoing.dismiss();
+        outgoing=sheet("Запрос экрана",p.name+"  ·  "+p.ip,(dialog,col)->{
+            TextView state=text("Отправляем запрос…",17,ink,550);
+            state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            add(col,state,18);
+            View retry=button("Отправить ещё раз",Art.REFRESH,primary,onPrimary,()->{
+                dialog.dismiss();handler.post(()->{if(resumed&&Session.active==null)requestScreen(p);});
+            });
+            View code=button("Ввести код",Art.KEYS,tonal,onTonal,()->{dialog.dismiss();entry();});
+            add(col,retry,18);add(col,code,8);
+            retry.setVisibility(View.GONE);code.setVisibility(View.GONE);
+            add(col,button("Закрыть",Art.CLOSE,soft,ink,dialog::dismiss),12);
+            Runnable expired=()->{
+                if(!dialog.isShowing()||near!=channel)return;
+                state.setText("Нет ответа. Откройте flowly на обоих устройствах и повторите запрос.");
+                retry.setVisibility(View.VISIBLE);code.setVisibility(View.VISIBLE);
+            };
+            dialog.setOnDismissListener(d->{
+                handler.removeCallbacks(expired);
+                if(outgoing==dialog){outgoing=null;channel.cancelRequest(p.ip);}
+            });
+            channel.request(p.ip,()->handler.post(()->{
+                if(dialog.isShowing()&&channel==near){
+                    state.setText("Запрос показан на другом устройстве. Ждём подтверждения.");
+                    handler.postDelayed(expired,45000);
+                }
+            }),()->handler.post(expired));
+        });
+        outgoing.setCanceledOnTouchOutside(false);
     }
     private void go(int where){
         page=where;redraw();
@@ -1359,11 +1393,13 @@ public final class MainActivity extends Activity implements Session.Ui {
         }),8);
     }
     private void trustedAction(String key,boolean showMine){
-        if(Session.active!=null||Trusted.name(this,key).isEmpty())return;
+        if(Session.active!=null||Trusted.name(this,key).isEmpty()){
+            toast("Обновите список устройств и повторите подключение.");return;
+        }
         page=HOME;
         notifyViewer();
         Session s=session(showMine,"","");
-        if(near!=null)for(Near.Peer p:near.peers.values())if(key.equals(Trusted.nearby(this,p))){s.route=p.ip;break;}
+        if(near!=null)for(Near.Peer p:near.peers.values())if(key.equals(Trusted.nearby(this,p))){s.route=p.ip;s.directPeer=p;break;}
         s.invite(key);
         if(!showMine)ViewerService.keep(Session.active);
     }
@@ -1566,6 +1602,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     int deviceIcon(String kind){return kind.equals("pc")?Art.PC:kind.equals("tablet")?Art.TABLET:Art.PHONE;}
     android.net.wifi.WifiManager.MulticastLock nearbyLock;
     void stopDiscovery(){
+        if(outgoing!=null)outgoing.dismiss();
         if(near!=null)near.close();near=null;
         if(nearbyLock!=null)try{if(nearbyLock.isHeld())nearbyLock.release();}catch(Exception ignored){}
         nearbyLock=null;
@@ -1582,10 +1619,14 @@ public final class MainActivity extends Activity implements Session.Ui {
             public void trusted(java.net.DatagramPacket packet){
                 Standby.receiveForeground(MainActivity.this,packet);
             }
+            public void signed(java.net.DatagramPacket packet,java.util.concurrent.CompletableFuture<byte[]> reply){
+                Standby.receiveForeground(MainActivity.this,packet,reply);
+            }
             public void invite(Near.Peer p,String key,Runnable shown){handler.post(()->{
                 if(!resumed||near==null||near.events!=this||askingNear||!availableForInvite())return;
                 if(Session.active!=null&&!Session.active.closed)return;
                 if(medium==2)return;
+                if(outgoing!=null)outgoing.dismiss();
                 boolean host=key.equals("R");
                 askingNear=true;
                 Dialog request=sheet(host?"Запрос экрана":"Приглашение к просмотру","",(dialog,col)->{
@@ -1603,7 +1644,9 @@ public final class MainActivity extends Activity implements Session.Ui {
         });
     }
     void connectNear(Near.Peer p,boolean host,String key){
-        if(near==null||medium==2||!availableForInvite())return;
+        if(near==null||medium==2||!availableForInvite()){
+            toast("Выберите беспроводное подключение и повторите попытку.");return;
+        }
         if(Session.active!=null){
             if(!Session.active.closed)return;
             Session.active.dismiss();
@@ -1628,7 +1671,10 @@ public final class MainActivity extends Activity implements Session.Ui {
             if(!shown.add(p.beacon))continue;
             String saved=Trusted.nearby(this,p);
             if(page==HOME&&action!=0){
-                add(nearbyList,option(deviceIcon(p.kind),p.name,p.ip,true,true,()->selectPeer(p,saved)),5);
+                boolean paired=!saved.isEmpty();
+                add(nearbyList,option(deviceIcon(p.kind),p.name,paired?"Доверенное устройство · "+p.ip:p.ip,true,!paired,()->selectPeer(p,saved)),5);
+                if(paired&&action!=SECOND)add(nearbyList,option(Art.WIFI,"Подключиться с подтверждением",
+                        "Если запрос без кода не приходит",false,true,()->selectPeer(p,"")),4);
                 continue;
             }
             if(!saved.isEmpty()){
@@ -1643,7 +1689,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             }
             add(nearbyList,option(deviceIcon(p.kind),p.name,p.ip,true,true,()->sheet(p.name,p.ip,(dlg,col)->{
                 add(col,button("Показать мой экран",Art.CAST,primary,onPrimary,()->{dlg.dismiss();connectNear(p,true,"");}),12);
-                add(col,button("Запросить экран",Art.SCREEN,soft,ink,()->{dlg.dismiss();if(near!=null){near.request(p.ip,()->handler.post(()->{if(resumed&&Session.active==null)toast("Нет ответа. Проверьте видимость ПК в сети или введите код.");}));toast("Запрос отправлен");}}),6);
+                add(col,button("Запросить экран",Art.SCREEN,soft,ink,()->{dlg.dismiss();requestScreen(p);}),6);
             })),5);
         }
         if(nearbyList.getChildCount()==0)add(nearbyList,text(shown.isEmpty()?(medium==2?"Ищем устройства по кабелю…":"Ищем устройства в Wi-Fi…"):"Знакомые устройства в списке ниже.",14,muted,450),5);
@@ -1819,7 +1865,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.16.3",14,muted,450),24);
+        add(right,center("flowly  ·  2.16.4",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1867,7 +1913,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
     }
     private void about(){
-        sheet("О программе","flowly 2.16.3  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.16.4  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -2003,7 +2049,8 @@ public final class MainActivity extends Activity implements Session.Ui {
     private void offer(Session s){
         scaffold(false,false);
         if(s.pin.length()==32&&s.trusted.isEmpty()){
-            title("Приглашение отправлено","Ожидаем ответа устройства "+s.manual,Art.WIFI);
+            title(s.inviteShown?"Приглашение доставлено":"Отправляем приглашение",
+                s.inviteShown?"На устройстве "+s.manual+" открыт запрос. Ждём подтверждения.":"Устройство · "+s.manual,Art.WIFI);
             add(right,button("Отмена",Art.CLOSE,soft,ink,this::home),16);return;
         }
         if(!s.trusted.isEmpty()){
@@ -2283,10 +2330,7 @@ public final class MainActivity extends Activity implements Session.Ui {
                 add(right,button("Спросить с подтверждением",Art.WIFI,tonal,onTonal,()->{
                     s.dismiss();page=HOME;redraw();
                     if(s.host)connectNear(peer,true,"");
-                    else if(near!=null){
-                        near.request(peer.ip,()->handler.post(()->toast("Нет ответа. Откройте flowly на обоих устройствах.")));
-                        toast("Запрос отправлен");
-                    }
+                    else requestScreen(peer);
                 }),8);
                 break;
             }
@@ -3243,6 +3287,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         colors();systemBars(watching);inset();
         if((s!=null&&!s.closed)||(drop!=null&&!drop.stopped))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(s!=null&&outgoing!=null)outgoing.dismiss();
         if(s==null){
             if(page==FILES)files();
             else if(page==GUIDE)guide();

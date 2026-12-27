@@ -100,7 +100,7 @@ final class Near implements AutoCloseable {
                 if(x.length!=5||!x[0].equals("PL22")||pointsTo(x[1],id)||!x[1].matches("[a-f0-9]{32}")||!x[2].matches("pc|phone|tablet")||x[3].isEmpty()||x[3].length()>64||x[3].matches(".*[\\p{C}<>].*"))continue;
                 String ip=a.getHostAddress();
                 Peer old=peers.get(ip),p=new Peer(ip,x[3],x[2],x[1]);if(old==null&&peers.size()>=32)continue;
-                p.receipts=x[4].equals("H3")||(old!=null&&old.receipts&&p.beacon.equals(old.beacon)&&!x[4].equals("H"));
+                p.receipts=x[4].equals("H3")||x[4].equals("H4")||(old!=null&&old.receipts&&p.beacon.equals(old.beacon)&&!x[4].equals("H"));
                 peers.put(ip,p);
                 if(old==null||!p.beacon.equals(old.beacon)||!p.name.equals(old.name)||!p.kind.equals(old.kind)){
                     events.changed();try{emit(a,"H3");}catch(Exception ignored){}

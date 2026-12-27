@@ -114,6 +114,10 @@ final class Trusted {
             socket.setBroadcast(true);socket.setSoTimeout(350);
             Set<InetAddress> targets=destinations(s);
             byte[] request=packet(s,1),expected=packet(s,3);
+            if(!s.closed&&s.directPeer!=null&&s.directPeer.direct)try{
+                byte[] response=Near.exchange(s.directPeer,socket.getLocalPort(),request,60);
+                if(MessageDigest.isEqual(expected,response))return Lan.parse(s.route);
+            }catch(IOException ignored){/* Continue on the UDP socket, including any late signed reply. */}
             long start=SystemClock.elapsedRealtime(),next=start;
             while(!s.closed&&SystemClock.elapsedRealtime()-start<24000){
                 long now=SystemClock.elapsedRealtime();
@@ -132,6 +136,7 @@ final class Trusted {
     static void ready(Session s){
         try(DatagramSocket socket=new DatagramSocket()){
             byte[] data=packet(s,3);
+            if(s.directReply!=null)s.directReply.complete(data);
             InetAddress to=Lan.parse(s.manual);
             for(int i=0;i<24&&!s.closed&&!s.joined;i++){
                 socket.send(new DatagramPacket(data,data.length,to,s.replyPort));
@@ -145,6 +150,9 @@ final class Trusted {
             socket.setBroadcast(true);
             Set<InetAddress> targets=destinations(s);
             byte[] data=ByteBuffer.allocate(60).put(s.nonce).put(mac(s.trusted,(byte)1,s.nonce)).array();
+            if(!s.closed&&s.directPeer!=null&&s.directPeer.direct)try{
+                Near.exchange(s.directPeer,socket.getLocalPort(),data,1);
+            }catch(IOException ignored){}
             for(int i=0;i<20&&!s.closed&&!s.joined;i++){
                 sendInvitation(socket,targets,data,s);
                 SystemClock.sleep(1200);

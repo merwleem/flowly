@@ -71,6 +71,9 @@ public final class Standby extends Service {
     // Discovery is already active while the app is visible. A foreground-service
     // notification may be unavailable, but the same signed challenge still works.
     static void receiveForeground(MainActivity ui,DatagramPacket packet){
+        receiveForeground(ui,packet,null);
+    }
+    static void receiveForeground(MainActivity ui,DatagramPacket packet,java.util.concurrent.CompletableFuture<byte[]> reply){
         if(packet.getLength()!=60||!Lan.local(packet.getAddress()))return;
         try{
             byte[] data=Arrays.copyOf(packet.getData(),60);
@@ -81,15 +84,15 @@ public final class Standby extends Service {
             Session.main.post(()->{
                 if(Session.ui!=ui||!ui.readyToWatch()||!ui.availableForInvite()||ui.near==null||
                     !Trusted.store(ui).getBoolean("listen",true))return;
-                accept(ui,running,key,Arrays.copyOf(data,28),address,port);
+                accept(ui,running,key,Arrays.copyOf(data,28),address,port,reply);
             });
         }catch(Exception invalid){/* Ignore invalid discovery packets. */}
     }
     private void accept(String key,byte[] challenge,String ip,int port){
         if(stopped||running!=this)return;
-        accept(this,this,key,challenge,ip,port);
+        accept(this,this,key,challenge,ip,port,null);
     }
-    private static void accept(Context context,Standby service,String key,byte[] challenge,String ip,int port){
+    private static void accept(Context context,Standby service,String key,byte[] challenge,String ip,int port,java.util.concurrent.CompletableFuture<byte[]> reply){
         if(Trusted.name(context,key).isEmpty())return;
         if(Session.ui instanceof MainActivity&&!((MainActivity)Session.ui).availableForInvite())return;
         long at=ByteBuffer.wrap(challenge).getLong(4);
@@ -102,11 +105,13 @@ public final class Standby extends Service {
         boolean request=ByteBuffer.wrap(challenge).getInt()==Trusted.REQUEST;
         Session s=new Session(context,request,"",ip,History.prefs(context).getInt("quality",1));
         s.reverse=request;s.replyPort=port;
+        s.directReply=reply;
         s.trusted=key;s.nonce=challenge;s.peer=Trusted.name(context,key);
         s.monitor=service!=null&&!request&&Trusted.monitor(context,key)&&(!visible()||
             (Session.ui instanceof MainActivity&&((MainActivity)Session.ui).expecting(key)));
         if(service!=null)service.pending=s;
         s.start();
+        if(!request&&reply!=null)reply.complete(new byte[]{1});
         if(!request&&!s.monitor&&visible())ViewerService.keep(s);
     }
     static void announce(Session s){

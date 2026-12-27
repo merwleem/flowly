@@ -87,6 +87,9 @@ final class Session {
     byte[] nonce;
     boolean reverse,launching;
     int replyPort;
+    boolean inviteShown;
+    Near.Peer directPeer;
+    java.util.concurrent.CompletableFuture<byte[]> directReply;
     final java.util.concurrent.CountDownLatch foreground=new java.util.concurrent.CountDownLatch(1);
     void invite(String key){
         reverse=!host;trusted=key;peer=Trusted.name(app,key);nonce=Trusted.challenge(reverse);start();
@@ -389,6 +392,7 @@ final class Session {
                 Near near=((MainActivity)ui).near;
                 if(near==null){fail("Откройте flowly и повторите приглашение.");return;}
                 near.offer(manual,pin,()->!closed&&active==this&&phase!=Phase.ASK&&!authenticated,
+                    ()->post(()->{inviteShown=true;if(phase==Phase.OFFER)draw();}),
                     ()->fail("Приглашение не доставлено. Откройте flowly на втором устройстве и повторите попытку."));
             }
             if(reverse)Lan.work("ready",()->Trusted.ready(this));

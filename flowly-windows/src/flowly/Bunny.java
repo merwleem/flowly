@@ -73,7 +73,7 @@ public final class Bunny {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
         g.translate(x,y);g.scale(size/108,size/108);
         g.setColor(tile);g.fillRoundRect(0,0,108,108,68,68);
-        double bob=Math.sin(t*3);
+        double bob=Math.sin(t*Math.PI/1.4);
         g.translate(0,-bob*3);g.rotate(.105*bob,54,68);
         g.setColor(face);g.fill(head);
         g.setColor(tile);g.fill(nose);
@@ -81,24 +81,17 @@ public final class Bunny {
         else g.fillOval(60,59,6,10);
         if(mood==2||mood==4){
             g.setStroke(new BasicStroke(2,1,1));g.drawArc(49,77,10,8,10,160);
-            g.setColor(spark);g.fillOval(65,70+(int)((t%1.6)*5),4,6);g.setColor(tile);
+            g.setColor(spark);g.fill(new Ellipse2D.Double(65,74-4*Math.cos(t*Math.PI/.7),4,6));g.setColor(tile);
         }
         AffineTransform saved=g.getTransform();
         g.translate(43,64);g.scale(1,.12+.88*Math.min(1,Math.abs(t%2.8-1.6)*9));g.translate(-43,-64);
         g.fill(eye);g.setTransform(saved);
-        if(mood==3){
-            int fy=77+(int)(bob*2);
-            g.setColor(spark);g.fillRoundRect(44,fy-5,16,13,7,7);
-            g.fillRoundRect(44,fy,40,22,10,10);
-            g.setColor(tile);g.fillRoundRect(50,fy+5,28,2,2,2);
-            g.setColor(face);g.fillOval(39,fy+5,10,10);g.fillOval(79,fy+5,10,10);
-        }
         if(mood==4){
             int y0=20+(int)(3*bob);g.setColor(new Color(0xa32b25));
             g.fillOval(74,y0,26,26);g.setColor(Color.WHITE);
             g.fillRoundRect(85,y0+5,4,10,4,4);g.fillOval(85,y0+17,4,4);
         }
-        double k=mood==2||mood==4?0:1+.22*Math.sin(t*5);
+        double k=mood==2||mood==4?0:1+.22*Math.sin(t*Math.PI/.7);
         g.translate(73,59);g.scale(k,k);g.translate(-73,-59);
         g.setColor(spark);g.fill(star);g.dispose();
     }

@@ -75,8 +75,9 @@ final class Art extends View {
         c.restoreToCount(saved);
     }
     static final int[][] PAIRS={{0,1},{0,2},{1,2},{1,0},{2,0},{2,1}};
-    final int offset=new java.util.Random().nextInt(6);
-    final long epoch=android.os.SystemClock.uptimeMillis();
+    static final int offset=new java.util.Random().nextInt(6);
+    static final long epoch=android.os.SystemClock.uptimeMillis();
+    private float loop;
     static float ease(float x){
         x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);
     }
@@ -93,6 +94,9 @@ final class Art extends View {
         float bar=1-ease(pc*2),camera=ease(phone);
         float w=119-57*phone+13*pc,h=89+30*phone-12*pc;
         c.save();c.translate(side==0?-68:68,(side==0?-dy:dy)+4-11*pc-(from==to?0:4*(morph(u)-ease(u))));
+        float lift=from==to?0:(float)Math.pow(Math.sin(Math.PI*Math.max(0,Math.min(1,u))),2);
+        c.translate(0,-8*lift);c.scale(1-.034f*lift,1+.034f*lift);
+        c.rotate((side==0?-5:5)*lift);
         c.rotate((side==0?-1:1)*(6+5*phone-4*pc+drift*2));
         if(stand>0){
             fill(0xff36257c);c.drawRoundRect(-8,h/2,8,h/2+21*stand,3,3,p);
@@ -118,7 +122,7 @@ final class Art extends View {
             c.restore();
         }
         for(int i=0;i<3;i++){
-            float u=(t+i/3f)%1,k=(float)Math.sin(u*Math.PI);
+            float u=(t*2+i/3f)%1,k=(float)Math.sin(u*Math.PI);
             c.save();c.translate(177*u-88.5f,6-41*k);c.scale(k,k);c.rotate(32*u-16);
             fill(i==0?0xffffeb9b:i==1?0xffffb095:0xffefe7ff);c.drawRoundRect(-14,-18,14,18,5,5,p);
             line(0xff36257c,2);c.drawLine(-8,-5,8,-5,p);c.drawLine(-8,2,4,2,p);c.restore();
@@ -132,12 +136,11 @@ final class Art extends View {
         float twinkle=(float)Math.cos(t*12.56637f);
         float drift=(float)Math.cos(t*6.283185f);
         shape(c,0xffc7b5ff,1,1,81,10,.087f,t*6.283185f);
-        float cycle=(float)((android.os.SystemClock.uptimeMillis()-epoch)/3200.0);
-        if(floaty==null)cycle=0;
+        float cycle=loop*6%6;
         int n=(int)cycle;
-        float u=(cycle-n-.64f)/.36f;
+        float u=(cycle-n-.55f)/.45f;
         int[] curr=PAIRS[(offset+n)%6],next=PAIRS[(offset+n+1)%6];
-        for(int i=1;i>=0;i--)device(c,i,curr[i],next[i],u,dy,drift);
+        for(int i=1;i>=0;i--)device(c,i,curr[i],next[i],(u-.12f*i)/.88f,dy,drift);
         packets(c);
         shape(c,0xffd0f68b,-18,5,28+1.2f*twinkle,10,.065f,-t*6.283185f);
         c.save();c.translate(-17,5);c.scale(1.38f,1.38f);c.translate(-12,-12);
@@ -187,7 +190,7 @@ final class Art extends View {
         }
         for(int j=0;j<2;j++){
             float f=(t*3+j*.5f)%1f;
-            line(0xff6544c6,1.7f);p.setAlpha((int)(135*(1-f)));
+            line(0xff6544c6,1.7f);p.setAlpha((int)(135*Math.sin(Math.PI*f)));
             c.drawCircle(-18,5,30+16*f,p);
         }
     }
@@ -330,14 +333,20 @@ final class Art extends View {
     @Override protected void onAttachedToWindow(){
         super.onAttachedToWindow();
         if((type==PAPER||type==TRANSFER||type==HERO||type==PULSE||type==ALBUM)&&ValueAnimator.areAnimatorsEnabled()&&History.prefs(getContext()).getBoolean("motion",true)){
-            floaty=ValueAnimator.ofFloat(0,1);floaty.setDuration(type==PAPER?24000:type==HERO?5500:2800);
+            floaty=ValueAnimator.ofFloat(0,1);floaty.setDuration(type==PAPER?24000:type==HERO?19200:type==TRANSFER?4800:2800);
             floaty.setInterpolator(new LinearInterpolator());floaty.setRepeatCount(ValueAnimator.INFINITE);
-            floaty.addUpdateListener(v->{t=(Float)v.getAnimatedValue();invalidate();});
+            floaty.addUpdateListener(v->{
+                loop=(Float)v.getAnimatedValue();
+                t=type==HERO?(loop*4)%1:loop;
+                invalidate();
+            });
+            if(type==HERO||type==TRANSFER||type==PAPER)
+                floaty.setCurrentPlayTime((android.os.SystemClock.uptimeMillis()-epoch)%floaty.getDuration());
             floaty.start();
         }
     }
     @Override protected void onDetachedFromWindow(){
-        if(floaty!=null)floaty.cancel();
+        if(floaty!=null){floaty.cancel();floaty.removeAllUpdateListeners();floaty=null;}
         super.onDetachedFromWindow();
     }
 

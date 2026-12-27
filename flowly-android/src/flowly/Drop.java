@@ -33,7 +33,7 @@ final class Drop {
     final Set<Closeable> open=java.util.concurrent.ConcurrentHashMap.newKeySet();
     volatile javax.net.ssl.HttpsURLConnection upload;
     volatile List<String> urls=Collections.emptyList();
-    volatile boolean uploaded;
+    volatile boolean uploaded,delivered;
     volatile OutputStream target;
     volatile Uri destination;
     volatile boolean saved,automatic,temporary,exporting,exported;
@@ -203,6 +203,7 @@ final class Drop {
         });
         d.writeInt(0);d.flush();
         if(link.in.readInt()!=MAGIC)throw new IOException();
+        delivered=true;
         finish("Файл сохранён на устройстве «"+peer+"»");
     }
     void approve(Uri uri){destination=uri;ask=false;accepted.countDown();show("Подключаемся…");}

@@ -10,8 +10,8 @@ final class Artwork extends JPanel {
     final boolean animate=pref.getBoolean("motion",true);
     final Pulse clock=new Pulse(()->{repaint();return true;});
     static Color plum(){return mix(PURPLE,Color.BLACK,72);}
-    final long start=System.nanoTime();
-    final int phase=java.util.concurrent.ThreadLocalRandom.current().nextInt(6);
+    static final long start=System.nanoTime();
+    static final int phase=java.util.concurrent.ThreadLocalRandom.current().nextInt(6);
     static final int[][] pairs={{0,1},{0,2},{1,2},{1,0},{2,0},{2,1}};
     final boolean files;
     Artwork(){this(false);}
@@ -109,7 +109,9 @@ final class Artwork extends JPanel {
         Graphics2D g=(Graphics2D)graphics.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL,RenderingHints.VALUE_STROKE_PURE);
-        double t=animate?(System.nanoTime()%66000000000L)*2*Math.PI/5500000000L:0;
+        // Six device pairs and four breathing cycles end on the same frame.
+        double loop=animate?Math.floorMod(System.nanoTime()-start,19200000000L)/19.2e9:0;
+        double t=loop*8*Math.PI;
         double scale=Math.min(getWidth()/326.,getHeight()/188.),dy=Math.sin(t)*4,drift=Math.cos(t);
         g.translate(getWidth()*.5,getHeight()*.50);g.scale(scale,scale);
         if(files){transfer(g,t);g.dispose();return;}
@@ -121,7 +123,7 @@ final class Artwork extends JPanel {
             g.draw(new Ellipse2D.Double(-r*1.65,-r,3.3*r,2*r));
         }
         bloom(g,mix(SOFT,PURPLE,26),0,0,77+4*Math.sin(t*2),10,t*2);
-        double cycle=animate?(System.nanoTime()-start)/3.2e9:0;
+        double cycle=loop*6;
         int n=(int)cycle;
         double u=(cycle-n-.55)/.45;
         int[] from=pairs[(phase+n)%6],to=pairs[(phase+n+1)%6];

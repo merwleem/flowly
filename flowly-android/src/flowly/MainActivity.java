@@ -58,7 +58,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     private Colors colors;
     private int chosenPalette=-1;
     private ScrollView pageScroll;
-    private int lastScreen=-1;
+    private int lastScreen=-1,fileStage=-1,previousTab=-1;
     private String toggled;
     private boolean entering;
     private boolean driving,wheelUsed,manualRotation,inputSeen;
@@ -428,8 +428,8 @@ public final class MainActivity extends Activity implements Session.Ui {
         star.close();
     }
         @Override protected void onDraw(Canvas c){
-            float t=live?(SystemClock.uptimeMillis()-birth)*.001f:0;
-            float bob=(float)Math.sin(t*3);
+            float t=live?(SystemClock.uptimeMillis()-(mood==0?0:birth))%5600*.001f:0;
+            float bob=(float)Math.sin(t*Math.PI/1.4);
             float sz=Math.min(getWidth(),getHeight())/108f;
             c.save();c.translate(getWidth()/2f,getHeight()/2f);c.scale(sz,sz);
             c.translate(-54,-54);
@@ -441,25 +441,18 @@ public final class MainActivity extends Activity implements Session.Ui {
                 c.drawArc(49,77,59,84,190,160,false,sadBrush());
                 brush.setStyle(Paint.Style.FILL);
                 c.drawOval(60,61,66,69,brush);
-                brush.setColor(spark);float tear=70+(t%1.6f)*5;
+                brush.setColor(spark);float tear=74-4*(float)Math.cos(t*Math.PI/.7);
                 c.drawOval(65,tear,69,tear+6,brush);brush.setColor(coat);
-            }else if(mood==1&&live&&Math.abs(t%2.8f-.48f)>.23f||mood==3){
+            }else if(mood==1&&live&&Math.abs(t%2.8f-.48f)>.23f){
                 c.drawOval(60,59,66,69,brush);
             }else c.drawPath(wink,brush);
             float blink=Math.min(1,Math.abs(t%2.8f-1.6f)*9);
             c.save();c.scale(1,.12f+.88f*blink,43,64);c.drawPath(eye,brush);c.restore();
-            if(mood==3){
-                float y=77+2*bob;brush.setColor(spark);
-                c.drawRoundRect(44,y-5,60,y+8,4,4,brush);
-                c.drawRoundRect(44,y,84,y+22,5,5,brush);
-                brush.setColor(coat);c.drawRoundRect(50,y+5,78,y+7,1,1,brush);
-                brush.setColor(face);c.drawCircle(44,y+10,5,brush);c.drawCircle(84,y+10,5,brush);
-            }
             if(mood==4){
                 float y=33+3*bob;brush.setColor(0xffa32b25);c.drawCircle(87,y,13,brush);
                 brush.setColor(Color.WHITE);c.drawRoundRect(85,y-8,89,y+2,2,2,brush);c.drawCircle(87,y+6,2,brush);
             }
-            float k=mood==2||mood==4?0:1+.22f*(float)Math.sin(t*5);
+            float k=mood==2||mood==4?0:1+.22f*(float)Math.sin(t*Math.PI/.7);
             c.scale(k,k,73,59);brush.setColor(spark);c.drawPath(star,brush);
             c.restore();if(live&&isShown())postInvalidateOnAnimation();
         }
@@ -562,7 +555,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         LinearLayout top=row();
         top.setPadding(d(edge-5),d(6),d(edge-5),d(6));
         if(home){
-            space(top,5);badge=new Bunny(false);
+            space(top,5);badge=new Bunny(true);
             badge.setContentDescription("Зайчик flowly · Показать подсказки");
             badge.setOnClickListener(v->{if(tour==null)tourStep(0);});
             FrameLayout slot=new FrameLayout(this);
@@ -662,7 +655,26 @@ public final class MainActivity extends Activity implements Session.Ui {
         });
     }
     private void tabs(LinearLayout outer,int width){
-        LinearLayout nav=row();pad(nav,6,6);
+        int target=page==FILES?1:0;
+        boolean slide=motion()&&previousTab>=0&&previousTab!=page;
+        previousTab=page;
+        View[] chips=new View[2];
+        LinearLayout nav=new LinearLayout(this){
+            final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG);
+            final long start=SystemClock.uptimeMillis();
+            @Override protected void dispatchDraw(Canvas canvas){
+                View a=chips[1-target],b=chips[target];
+                float u=slide?Math.min(1,(SystemClock.uptimeMillis()-start)/380f):1;
+                float k=1-(1-u)*(1-u)*(1-u);
+                float stretch=d(13)*(float)Math.pow(Math.sin(Math.PI*k),2);
+                float x=a.getLeft()+(b.getLeft()-a.getLeft())*k;
+                fill.setColor(tonal);
+                canvas.drawRoundRect(x-stretch,b.getTop(),x+b.getWidth()+stretch,b.getBottom(),d(24),d(24),fill);
+                super.dispatchDraw(canvas);
+                if(u<1)postInvalidateOnAnimation();
+            }
+        };
+        nav.setGravity(Gravity.CENTER_VERTICAL);pad(nav,6,6);
         nav.setBackground(round(soft,36));
         for(int i=0;i<2;i++){
             int dest=i==0?HOME:FILES;
@@ -672,12 +684,13 @@ public final class MainActivity extends Activity implements Session.Ui {
             int fg=selected?onTonal:muted;
             icon(chip,i==0?Art.CAST:Art.FOLDER,fg,22);space(chip,9);
             chip.addView(text(i==0?"Экран":"Файлы",16,fg,650));
-            clickable(chip,selected?tonal:Color.TRANSPARENT,30,30,()->{
+            chips[i]=chip;
+            clickable(chip,Color.TRANSPARENT,30,30,()->{
                 if(!selected){if(dest==HOME)leaveFiles();else go(FILES);}
             });
             chip.setSelected(selected);
             nav.addView(chip,new LinearLayout.LayoutParams(0,d(48),1));
-            if(selected&&entering)appear(chip,5,0,.92f);
+            if(selected&&slide)appear(chip.getChildAt(0),4,25,.75f);
         }
         LinearLayout.LayoutParams p=lp(Math.min(width-d(36),d(440)),WRAP);
         p.bottomMargin=d(9);p.topMargin=d(3);outer.addView(nav,p);
@@ -802,9 +815,12 @@ public final class MainActivity extends Activity implements Session.Ui {
             }
             return;
         }
-        reaction(!f.done?3:f.saved||f.uploaded?1:0);
+        if(!f.done&&!f.uploaded){
+            Courier courier=new Courier(this,colors,motion());
+            courier.setBackground(round(soft,30));
+            left.addView(courier,lp(MATCH,d(wide?188:158)));
+        }else reaction(f.saved||f.uploaded||f.delivered?1:4);
         title(f.saved?"Файл получен":f.done?"Передача завершена":f.mode==Drop.RECEIVE?"Получение":f.mode==Drop.SEND?"Отправка":"Ссылка",f.status,0);
-        if(!f.done&&f.mode==Drop.SEND)transferArt(96);
         if(!f.label.isEmpty()){
             if(f.mode==Drop.RECEIVE&&f.saved&&f.destination!=null){
                 fileCard(f.destination,f.label,f.size,true);
@@ -1757,7 +1773,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.16.0",14,muted,450),24);
+        add(right,center("flowly  ·  2.16.1",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1805,7 +1821,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
     }
     private void about(){
-        sheet("О программе","flowly 2.16.0  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.16.1  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -3010,7 +3026,11 @@ public final class MainActivity extends Activity implements Session.Ui {
         boolean sharing=watching||(s!=null&&s.phase==LIVE);
         boolean transition=motion()&&lastScreen>=0&&wasSharing!=sharing;
         Bitmap prior=transition&&sharing?frostSample():null;
-        entering=screen!=lastScreen;
+        int stage=page==FILES&&s==null?(drop==null?(!picked.isEmpty()||!sharedUrl.isEmpty()?1:0):
+            drop.done||drop.uploaded?3:2):-1;
+        int direction=stage!=fileStage?Integer.compare(stage,fileStage):screen<lastScreen?-1:1;
+        entering=screen!=lastScreen||stage!=fileStage;
+        fileStage=stage;
         int savedScroll=entering||pageScroll==null?0:pageScroll.getScrollY();
         lastScreen=screen;pageScroll=null;
         usbPrompt=null;usbHint=null;syncCable();
@@ -3054,6 +3074,9 @@ public final class MainActivity extends Activity implements Session.Ui {
             ScrollView here=pageScroll;
             if(savedScroll>0)here.post(()->{if(here==pageScroll)here.scrollTo(0,savedScroll);});
             if(entering&&!transition&&motion()){
+                here.setTranslationX(direction*d(32));
+                here.animate().translationX(0).setDuration(410)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(.6f)).start();
                 cascade(left,0);cascade(right,wide?35:65);
             }
         }

@@ -145,6 +145,11 @@ public final class App extends JFrame {
                 g.drawImage(previous,(int)(-direction*55*(1-k)),0,getWidth(),getHeight(),null);
             }
             double spring=Math.exp(-5*p)*Math.cos(8*p)*(1-p);
+            if(previous!=null){
+                double inset=getWidth()*.19*k,arc=84*k;
+                g.clip(new java.awt.geom.RoundRectangle2D.Double(direction>0?inset:0,0,
+                    getWidth()-inset,getHeight(),arc,arc));
+            }
             double scale=1-.032*spring;
             g.translate(direction*36*spring+getWidth()*(1-scale)/2,10*spring+getHeight()*(1-scale)/2);
             g.scale(scale,scale);g.setComposite(AlphaComposite.SrcOver.derive((float)(1-(previous==null?.62:1)*k)));
@@ -378,18 +383,24 @@ public final class App extends JFrame {
             }
         }
     }
-    void home(int page){
+    void home(int page){home(page,false);}
+    void home(int page,boolean fromFiles){
         cableTimer.stop();if(medium!=2||page!=0)manualCable=false;
         usbEpoch++;usbBusy=false;usbCode.setText("");
         MotionPane pane=(MotionPane)body;
-        if(navStrip.isShowing()&&job==null)pane.rememberPage();else pane.previous=null;
-        pane.enter(page>=tab?1:-1);nearList=null;tab=page;if((medium==2&&page==0)||near==null)discover();body.removeAll();pin.setText("");
+        if((fromFiles||navStrip.isShowing())&&job==null)pane.rememberPage();else pane.previous=null;
+        pane.enter(!fromFiles&&page>=tab?1:-1);nearList=null;tab=page;if((medium==2&&page==0)||near==null)discover();body.removeAll();pin.setText("");
         JPanel top=new JPanel(new BorderLayout());top.setOpaque(false);pad(top,14,24);
         brand=label(" flowly",25,INK);
         brand.setToolTipText("Показать подсказки");
         brand.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         brand.addMouseListener(new MouseAdapter(){public void mouseClicked(MouseEvent e){if(job==null)Welcome.guide(App.this);}});
         brand.setIcon(bunnyIcon(42));top.add(brand,BorderLayout.WEST);
+        if(pref.getBoolean("motion",true)){
+            JLabel mark=brand;
+            Pulse idle=new Pulse(()->{mark.repaint(0,0,44,mark.getHeight());return mark.isShowing();});
+            mark.addHierarchyListener(e->{if(mark.isShowing())idle.start();else idle.stop();});
+        }
         navStrip.select(page);
         top.add(navStrip,BorderLayout.EAST);body.add(top,BorderLayout.NORTH);
         if(reaction!=0){
@@ -434,21 +445,19 @@ public final class App extends JFrame {
     void begin(Flow f){
         if(job!=null)return;
         cableTimer.stop();usbEpoch++;
-        ((MotionPane)body).enter(1);job=f;status.setText("Соединяемся…");body.removeAll();
+        MotionPane pane=(MotionPane)body;
+        if(f.files)pane.rememberPage();else pane.previous=null;
+        pane.enter(1);job=f;status.setText("Соединяемся…");body.removeAll();
         JPanel panel=card(SOFT);
         add(panel,label(f.files?"Передача файла":f.host?"Показ рабочего стола":"Просмотр экрана",30,INK),8);
-        if(f.files){
-            JPanel flight=row();flight.add(new Expressive.Mascot(3,98));
-            Artwork art=new Artwork(true);art.setPreferredSize(new Dimension(300,106));flight.add(art);
-            add(panel,flight,6);
-        }
+        if(f.files)add(panel,new Courier(172),6);
         if(f.wired)add(panel,label("USB  ·  Устанавливаем соединение…",20,INK),18);else if(f.host&&f.code.length()==32)add(panel,label("Ждём ответ от "+f.ip,19,INK),24);else if(f.host&&f.trusted==null){
             add(panel,label(f.code.substring(0,3)+" "+f.code.substring(3),58,INK),34);
             add(panel,label("Введите этот код на втором устройстве",17,INK),8);
             add(panel,label("IP компьютера   "+ips(),15,FAINT),14);
         }else add(panel,label(f.trusted==null?(f.code.length()==32?"Подключение по Wi-Fi…":"Проверяем код…"):"Устройство   "+f.trusted.name(),21,INK),26);
-        add(panel,button("Отмена",surface,INK,this::disconnect),36);
-        JPanel wrap=new JPanel(new BorderLayout());wrap.setOpaque(false);pad(wrap,48,70);wrap.add(panel);body.add(wrap);refresh();f.start();
+        add(panel,button("Отмена",surface,INK,this::disconnect),f.files?15:36);
+        JPanel wrap=new JPanel(new BorderLayout());wrap.setOpaque(false);pad(wrap,f.files?12:48,70);wrap.add(panel);body.add(wrap);refresh();f.start();
     }
     void later(Flow f,Runnable action){SwingUtilities.invokeLater(()->{if(job==f)action.run();});}
     private JWindow marker;
@@ -563,7 +572,8 @@ public final class App extends JFrame {
         boolean leaving=recorded!=null&&!recorded.files;
         reaction="Файл передан".equals(msg)?1:
             (leaving||msg.contains("отмен")||msg.equals("Отключено"))?2:4;
-        canvas.release();canvas.frame=null;recorded=null;job=null;status.setText(msg);home(tab);
+        boolean fromFiles=job!=null&&job.files;
+        canvas.release();canvas.frame=null;recorded=null;job=null;status.setText(msg);home(tab,fromFiles);
         if(pendingUpdate!=null)SwingUtilities.invokeLater(this::offerUpdate);
         if(leaving){
             root.validate();
@@ -636,7 +646,8 @@ public final class App extends JFrame {
             public int getIconWidth(){return size;}
             public int getIconHeight(){return size;}
             public void paintIcon(Component c,Graphics g,int x,int y){
-                Bunny.draw(g,x,y,size,0,bunnyTile,bunnyFace,bunnySpark);
+                double t=size==42&&pref.getBoolean("motion",true)?Math.floorMod(System.nanoTime(),5600000000L)*1e-9:0;
+                Bunny.draw(g,x,y,size,t,bunnyTile,bunnyFace,bunnySpark);
             }
         };
     }
@@ -794,7 +805,7 @@ public final class App extends JFrame {
             if(JOptionPane.showOptionDialog(this,new GlidePane(log),"История трансляций",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Закрыть","Очистить"},null)==1)pref.remove("recent");
         }),8);
         add(first,a,12);b=card(SOFT);
-        add(b,label("Обновления · 2.16.0",21,INK),0);
+        add(b,label("Обновления · 2.16.1",21,INK),0);
         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
         add(b,label("О программе",20,INK),18);

@@ -126,11 +126,12 @@ final class DesktopFrames implements AutoCloseable {
         overlay(area);
         return bits;
     }
-    byte[] next()throws IOException{
+    byte[] next()throws IOException{return next(true);}
+    byte[] next(boolean cursorVisible)throws IOException{
         if(g.StretchBlt(buffer,0,0,w,h,source,0,0,sw,sh,0x40CC0020)==0&&
            g.StretchBlt(buffer,0,0,w,h,source,0,0,sw,sh,0x00CC0020)==0)throw new IOException("StretchBlt");
         g.GdiFlush();
-        overlay(display);
+        if(cursorVisible)overlay(display);
         bits.read(0,((DataBufferInt)image.getRaster().getDataBuffer()).getData(),0,w*h);
         data.reset();
         try(var out=new javax.imageio.stream.MemoryCacheImageOutputStream(data)){

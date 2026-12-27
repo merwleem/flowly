@@ -7,9 +7,9 @@ final class Touch {
     static final int STROKE=1, BACK=2, HOME=3, START=4, MOVE=5, UP=6, ADD=7, REMOVE=8, CANCEL=18, MAX=10, LIMIT=48;
     // Pen samples keep the same framing as gestures. For these types only, the
     // duration field contains Windows Ink pressure (0..1024) and an eraser bit.
-    static final int PEN_DOWN=19,PEN_MOVE=20,PEN_UP=21,ERASER=2048;
-    boolean pen(){return kind>=PEN_DOWN&&kind<=PEN_UP;}
-    boolean motion(){return kind==MOVE||kind==PEN_MOVE;}
+    static final int PEN_DOWN=19,PEN_MOVE=20,PEN_UP=21,PEN_HOVER=22,PEN_LEAVE=23,ERASER=2048;
+    boolean pen(){return kind>=PEN_DOWN&&kind<=PEN_LEAVE;}
+    boolean motion(){return kind==MOVE||kind==PEN_MOVE||kind==PEN_HOVER;}
     final long grant;
     final int kind,duration;
     final float[] xy;
@@ -20,7 +20,8 @@ final class Touch {
     boolean valid(){
         if(grant==0)return false;
         if(pen())return xy.length==2&&unit(xy[0])&&unit(xy[1])
-                &&duration>=0&&(duration&~ERASER)<=1024;
+                &&duration>=0&&(duration&~ERASER)<=1024
+                &&(kind<PEN_HOVER||(duration&~ERASER)==0);
         if(kind==BACK||kind==HOME||kind==CANCEL)return duration==0&&xy.length==0;
         if(kind>=START&&kind<REMOVE+MAX){
             int count=xy.length/2;

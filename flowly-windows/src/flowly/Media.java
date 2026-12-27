@@ -115,6 +115,7 @@ final class Media {
             f.check(t==Link.FRAME&&feed!=null);
             int size=d.readInt();d.readLong();int flags=d.readInt();
             byte[] data=bytes(size,Link.MAX_FRAME);
+            f.link.receivedVideo();
             boolean key=(flags&1)!=0;
             if(key&&fast)pending.clear();
             if(pending.remainingCapacity()==0){
@@ -133,8 +134,8 @@ final class Media {
     long sample;
     boolean dxgi;
     void capture()throws Exception{
-        DisplayMode dm=primary.getDisplayMode();
-        Rectangle screen=f.display==null?new Rectangle(0,0,dm.getWidth(),dm.getHeight()):f.display.area;
+        Rectangle screen=f.display==null?DisplayTarget.primaryPixels(primary):f.display.area;
+        if(f.pointer!=null)f.pointer.captureBounds(screen);
         int sw=screen.width,sh=screen.height;
         int limit=new int[]{960,1280,1920}[App.pref.getInt("quality",1)];
         if(f.adaptive)limit=Math.min(limit,Math.max(640,f.clientWidth));
@@ -186,9 +187,10 @@ final class Media {
                 if(f.paused){Thread.sleep(100);continue;}
                 long start=System.nanoTime();
                 validateDisplay();
-                byte[] frame=capture.next();
+                byte[] frame=capture.next(f.pointer==null||!f.pointer.inkVisible());
                 validateDisplay();
                 if(f.closed||f.paused)continue;
+                if(!f.link.readyVideo(15))continue;
                 f.link.still(frame);
                 if(!shown){shown=true;f.publishControl();}
                 long left=1000000000L/(f.extended?target:Math.min(15,target))-(System.nanoTime()-start);
@@ -225,7 +227,7 @@ final class Media {
             while(!f.closed&&(jpeg||!f.compatibility)&&p.isAlive()){
                 if(f.paused){Thread.sleep(50);deadline=System.nanoTime();continue;}
                 long start=System.nanoTime();
-                var bits=grab.raw(area);
+                var bits=grab.raw(f.pointer!=null&&f.pointer.inkVisible()?null:area);
                 read+=System.nanoTime()-start;
                 if(++count==120)System.out.println("VDD capture ms "+read/120e6);
                 if(api.WriteFile(pipe,bits,size,n,null)==0||n[0]!=size)throw new IOException("Frame write");
@@ -254,8 +256,8 @@ final class Media {
             "-offset_x",Integer.toString(area.x),"-offset_y",Integer.toString(area.y),"-video_size",sw+"x"+sh,"-i","desktop","-vf",scale);
         if(jpeg)Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","mjpeg","-threads","2","-q:v","6","-pix_fmt","yuvj420p","-flush_packets","1","-f","mjpeg","pipe:1");
         else Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","libx264","-profile:v","baseline",
-            "-threads","4","-preset","ultrafast","-tune","zerolatency","-crf",target>=45?"25":"23","-maxrate",target>60?(width>1500?"18M":"12M"):(width>1500?"11M":"7M"),"-bufsize",f.extended?"750k":"2M",
-            "-x264-params","aud=1:repeat-headers=1:keyint="+Math.max(10,target/2)+":scenecut=0:bframes=0",
+            "-threads","4","-preset","ultrafast","-tune","zerolatency","-crf",target>=45?"25":"23","-maxrate",target>60?(width>1500?"18M":"12M"):(width>1500?"11M":"7M"),"-bufsize",f.wired?(width>1500?"700k":"450k"):f.extended?"750k":"2M",
+            "-x264-params","aud=1:repeat-headers=1:keyint="+(f.wired?Math.max(6,target/5):Math.max(10,target/2))+":scenecut=0:bframes=0",
             "-flush_packets","1","-f","h264","pipe:1");
         Pipes api=raw?com.sun.jna.Native.load("kernel32",Pipes.class):null;
         var pipe=raw?api.CreateNamedPipeW(new com.sun.jna.WString(path),0x80002,9,1,width*height*4,0,0,null):null;
@@ -273,7 +275,7 @@ final class Media {
                     jpg[n++]=(byte)v;
                     if(v!=217||n<4||jpg[n-2]!=(byte)255)continue;
                     validateDisplay();
-                    if(!f.paused){
+                    if(!f.paused&&f.link.readyVideo(2)){
                         f.link.still(Arrays.copyOf(jpg,n));
                         if(!shown){shown=true;f.publishControl();}
                     }
@@ -330,6 +332,8 @@ final class Media {
         }
         if(f.paused){needKey=true;return;}
         if(needKey&&!key)return;
+        // Never feed P slices if the decoder has missed their reference frame.
+        if(!f.link.readyVideo(key?65:24)){needKey=true;return;}
         needKey=false;
         f.link.frame(a,n,System.nanoTime()/1000,key?1:0);
         frames++;long now=System.nanoTime();

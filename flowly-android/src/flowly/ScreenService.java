@@ -172,7 +172,7 @@ public final class ScreenService extends Service {
         int w,h;
         MediaCodec codec;
         Surface surface;
-        void open(Point p,int mode,int fps,boolean desktop) throws Exception {
+        void open(Point p,int mode,int fps,boolean desktop,boolean usb) throws Exception {
             int edge=new int[]{960,1280,1920}[mode];
             int shortSide=new int[]{540,720,1080}[mode];
             int bitrate=FrameRate.bitrate(mode,fps);
@@ -189,7 +189,7 @@ public final class ScreenService extends Service {
                 f.setInteger(MediaFormat.KEY_LATENCY,0);
                 f.setInteger(MediaFormat.KEY_OPERATING_RATE,fps);
                 f.setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-                f.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL,0.5f);
+                f.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL,usb?.25f:.5f);
             }
             if(Build.VERSION.SDK_INT>=29)f.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
             f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER,100000L);
@@ -225,6 +225,7 @@ public final class ScreenService extends Service {
         boolean sentConfig=false;
         long started=0;
         try{
+            boolean skipUntilSync=false;
             while(running&&!s.closed){
                 Point next=input;
                 if(enc==null||!next.equals(current)||mode!=s.quality||rate!=s.rateIndex){
@@ -237,10 +238,10 @@ public final class ScreenService extends Service {
                         enc=new Encoder();
                         try{
                             int fps=FrameRate.RATES[attempt];
-                            try{enc.open(current,mode,fps,s.link!=null&&"pc".equals(s.link.peerType));}
+                            try{enc.open(current,mode,fps,s.link!=null&&"pc".equals(s.link.peerType),s.wired);}
                             catch(Exception unsupported){
                                 if(s.link==null||!"pc".equals(s.link.peerType))throw unsupported;
-                                enc.close();enc=new Encoder();enc.open(current,mode,fps,false);
+                                enc.close();enc=new Encoder();enc.open(current,mode,fps,false,s.wired);
                             }
                             s.encoderFps=fps;
                             break;
@@ -294,6 +295,12 @@ public final class ScreenService extends Service {
                         b.get(bytes,0,info.size);
                     }finally{codec.releaseOutputBuffer(index,false);}
                     if(!s.closed&&!s.hidden){
+                        boolean key=(info.flags&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0;
+                        if(skipUntilSync&&!key)continue;
+                        if(!s.link.readyVideo(key?65:24)){
+                            skipUntilSync=true;s.requestFrame=true;continue;
+                        }
+                        skipUntilSync=false;
                         s.link.frame(bytes,info.size,info.presentationTimeUs,info.flags);
                         s.videoStarted();
                         if(s.allowInput&&s.inputGrant==0&&confirmedSize){

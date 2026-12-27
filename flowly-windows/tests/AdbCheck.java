@@ -10,6 +10,17 @@ import javax.imageio.ImageIO;
 public class AdbCheck {
     public static void main(String[] args)throws Exception{
         int wanted=Integer.parseInt(args[0]);
+        if(wanted==-2){
+            Link.VideoWindow credits=new Link.VideoWindow();
+            for(int i=0;i<1000;i++){
+                for(int n=0;n<3;n++)if(!credits.reserve(0))throw new AssertionError("Unexpected stall");
+                if(credits.reserve(0))throw new AssertionError("Queue not bounded");
+                for(int n=0;n<3;n++)credits.received();
+            }
+            try{credits.received();throw new AssertionError("Unexpected feedback accepted");}
+            catch(IOException expected){}
+            System.out.println("3000 frames, stalled receiver, bounded queue OK");return;
+        }
         if(wanted==-1){
             Path exe=UsbBridge.bundled();
             if(exe==null||!exe.equals(UsbBridge.find("missing")))throw new AssertionError("Missing embedded ADB");
@@ -30,7 +41,8 @@ public class AdbCheck {
         boolean host=peer.host();
         if(host!=(wanted!=1))throw new AssertionError("Unexpected USB role");
         try(var socket=peer.socket();var link=new Link(socket,host?Net.identity():null,code)){
-            link.names("\u200bWindowsTest");
+            link.names("\u200bWindowsTest",true);
+            if(link.usb==null)throw new AssertionError("Missing USB flow control");
             link.screenKey(host,"33333333333333333333333333333333",Map.of(),"");
             link.tls.setSoTimeout(15000);
             if(!host){
@@ -51,17 +63,22 @@ public class AdbCheck {
             byte[] jpg=bytes.toByteArray();
             Thread frames=new Thread(()->{
                 try{
-                    for(int i=0;i<100;i++){link.still(jpg);Thread.sleep(100);}
+                    for(int i=0;i<100;i++){if(link.readyVideo(100))link.still(jpg);Thread.sleep(30);}
                 }catch(IOException|InterruptedException ignored){}
             });
             frames.setDaemon(true);frames.start();
+            int received=0;boolean painted=false;
             long until=System.nanoTime()+12000000000L;
             try{
                 while(System.nanoTime()<until){
                     int t=link.in.readUnsignedByte();
-                    if(t==Link.PAINTED){System.out.println("Android painted the USB frame");return;}
-                    if(t==Link.PING)link.signal(Link.PING);
+                    if(t==Link.PAINTED)painted=true;
+                    else if(t==Link.USB_RECEIVED){link.usb.received();received++;}
+                    else if(t==Link.PING)link.signal(Link.PING);
                     else System.out.println("Android feedback "+t);
+                    if(painted&&received>=12){
+                        System.out.println("Android painted the USB frame, confirmed "+received+" frames");return;
+                    }
                 }
             }finally{frames.interrupt();}
             throw new AssertionError("No visible frame");

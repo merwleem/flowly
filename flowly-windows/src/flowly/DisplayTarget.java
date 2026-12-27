@@ -381,6 +381,15 @@ final class DisplayTarget implements AutoCloseable {
             offset=offset%140+20;
         }
     }
+    // EnumDisplaySettings reports physical pixels even when Swing uses a scaled desktop.
+    static Rectangle primaryPixels(java.awt.GraphicsDevice primary){
+        try{
+            Rectangle r=buffers.get().mode(null,CURRENT);
+            if(r!=null&&r.width>0&&r.height>0)return new Rectangle(0,0,r.width,r.height);
+        }catch(RuntimeException|LinkageError ignored){}
+        var mode=primary.getDisplayMode();
+        return new Rectangle(0,0,mode.getWidth(),mode.getHeight());
+    }
     boolean valid(){
         if(closed)return false;
         Buffers b=buffers.get();

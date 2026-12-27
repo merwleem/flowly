@@ -64,6 +64,15 @@ final class Player {
                     int idx=decoder.dequeueOutputBuffer(info,5000);
                     if(idx>=0){
                         boolean render=session.surfaceEpoch==epoch&&display.isValid();
+                        // Decode all reference frames but present only the freshest available output.
+                        if(session.wired&&session.desktop()&&render){
+                            for(int i=0;i<4;i++){
+                                int newer=decoder.dequeueOutputBuffer(info,0);
+                                if(newer<0)break;
+                                decoder.releaseOutputBuffer(idx,false);
+                                idx=newer;
+                            }
+                        }
                         decoder.releaseOutputBuffer(idx,render);
                         if(render&&!session.desktop())session.videoStarted();
                     }

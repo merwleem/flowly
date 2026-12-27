@@ -155,7 +155,8 @@ final class Flow {
             while(!closed){
                 int t=link.in.readUnsignedByte();
                 lastContact=System.nanoTime();
-                if(t==Link.PING)link.signal(Link.PING);
+                if(t==Link.USB_RECEIVED&&link.usb!=null)link.usb.received();
+                else if(t==Link.PING)link.signal(Link.PING);
                 else if(adaptive&&t==Link.PAINTED){
                     lastPaint=System.nanoTime();
                     if(extended&&!identified&&display!=null){
@@ -179,7 +180,7 @@ final class Flow {
         stop("Зритель отключился");
     }
     void hello(Link ch)throws Exception{
-        String other=ch.names("\u200b"+Net.name);if(!ch.peerType.isEmpty())App.pref.put("kind."+other,ch.peerType);
+        String other=ch.names("\u200b"+Net.name,wired);if(!ch.peerType.isEmpty())App.pref.put("kind."+other,ch.peerType);
         if(files&&host)check(ch.in.readInt()==FM);
         if(files&&!host){ch.out.writeInt(FM);ch.out.flush();}
         check(!closed);peer=other;link=ch;

@@ -302,7 +302,7 @@ final class Session {
     synchronized void sendTouch(Touch action){
         if(closed||host||phase!=Phase.WATCH||action.grant!=inputGrant||!action.valid())return;
         // Preserve the boundaries between consecutive swipes, even on a slow link.
-        if(action.motion()&&touches.size()>=(action.pen()?16:3)){
+        if(action.motion()&&touches.size()>=(action.pen()?6:3)){
             Touch previous=null;
             for(Touch t:touches)previous=t;
             if(previous!=null&&previous.kind==action.kind)touches.remove(previous);
@@ -320,7 +320,16 @@ final class Session {
             try{
                 while(!closed){
                     Touch next=touches.poll(400,java.util.concurrent.TimeUnit.MILLISECONDS);
-                    if(next!=null&&next.grant==inputGrant&&!closed)link.touch(next);
+                    if(next!=null&&next.grant==inputGrant&&!closed){
+                        synchronized(link){
+                            link.writeTouch(next);
+                            // Coalesce samples already captured in the same Android event, never wait for more.
+                            for(int i=1;i<8&&(next=touches.poll())!=null;i++){
+                                if(next.grant==inputGrant&&!closed)link.writeTouch(next);
+                            }
+                            link.out.flush();
+                        }
+                    }
                 }
             }catch(InterruptedException|IOException e){if(!closed)fail(DISCONNECTED);}
         });
@@ -389,7 +398,7 @@ final class Session {
                 try{
                     if(wired)UsbPort.announce(attempt,true);
                     Link ch=new Link(attempt,identity,password());
-                    String other=ch.names((app.getResources().getConfiguration().smallestScreenWidthDp>=600?"\u200c":"\u200d")+name);if(!ch.peerType.isEmpty())History.prefs(app).edit().putString("kind."+other,ch.peerType).apply();
+                    String other=ch.names((app.getResources().getConfiguration().smallestScreenWidthDp>=600?"\u200c":"\u200d")+name,wired);if(!ch.peerType.isEmpty())History.prefs(app).edit().putString("kind."+other,ch.peerType).apply();
                     pairing(ch);
                     if(!trusted.isEmpty()){
                         joined=true;post(this::draw);
@@ -446,6 +455,7 @@ final class Session {
                 if(!hidden)requestFrame=true;
                 continue;
             }
+            if(event==Link.USB_RECEIVED&&link.usb!=null){link.usb.received();continue;}
             if(event==Link.GESTURE&&canControl()){
                 remoteTouch(Touch.read(link.in));continue;
             }
@@ -488,7 +498,7 @@ final class Session {
                     if(closed){Lan.close(attempt);return;}
                     post(()->change(Phase.CHECK));
                     Link ch=new Link(attempt,null,password());
-                    String other=ch.names((app.getResources().getConfiguration().smallestScreenWidthDp>=600?"\u200c":"\u200d")+name);if(!ch.peerType.isEmpty())History.prefs(app).edit().putString("kind."+other,ch.peerType).apply();
+                    String other=ch.names((app.getResources().getConfiguration().smallestScreenWidthDp>=600?"\u200c":"\u200d")+name,wired);if(!ch.peerType.isEmpty())History.prefs(app).edit().putString("kind."+other,ch.peerType).apply();
                     pairing(ch);
                     if(!trusted.isEmpty()){
                         joined=true;
@@ -617,7 +627,7 @@ final class Session {
                     int size=d.readInt();
                     if(size<=0||size>Link.MAX_FRAME)throw new IOException("Bad image size");
                     if(buffer.length<size)buffer=new byte[size];
-                    d.readFully(buffer,0,size);picture(player,buffer,size);continue;
+                    d.readFully(buffer,0,size);picture(player,buffer,size);link.receivedVideo();continue;
                 }
                 if(type==Link.MONITOR_ERROR&&extended){
                     fail("Второй экран недоступен. На ПК откройте настройки flowly → Второй монитор. Проверьте драйвер и режим «Расширить».");return;
@@ -641,7 +651,7 @@ final class Session {
                 if(size<=0||size>Link.MAX_FRAME)throw new IOException("Malformed video");
                 if(buffer.length<size)buffer=new byte[size];
                 d.readFully(buffer,0,size);
-                player.put(buffer,size,time,flags);
+                player.put(buffer,size,time,flags);link.receivedVideo();
             }
         }finally{sound.close();player.release();}
     }

@@ -15,7 +15,7 @@ final class Link implements Closeable {
     static final int MAGIC=0x50524c31, MAX_FRAME=6*1024*1024;
     static final int PING=1, WAIT=2, CONFIG=3, FRAME=4, DENY=5, END=6, CANCEL=7, CONTROL=8, GESTURE=9, AUDIO=10, HIDE=11, SHOW=12,
             MIRROR=13, EXTEND=14, MONITOR_ERROR=15, DESKTOP_START=16, PAINTED=17, COMPAT=18,
-            STILL=19, IDENTIFY=20, VIDEO_ERROR=21;
+            STILL=19, IDENTIFY=20, VIDEO_ERROR=21, USB_RECEIVED=22;
     // v1.0 removes all control characters from the authenticated name field.
     // These two extension bytes therefore also work with view-only v1.0 peers.
     private static final String V11="\036\002";
@@ -79,6 +79,7 @@ final class Link implements Closeable {
     Link(Socket socket, Identity server, String code) throws Exception {
         boolean host=server!=null;
         socket.setTcpNoDelay(true);
+        if(socket.getInetAddress().isLoopbackAddress())socket.setSendBufferSize(65536);
         socket.setSoTimeout(15000);
         socket.setKeepAlive(true);
         byte[] pin=new byte[32];
@@ -149,7 +150,8 @@ final class Link implements Closeable {
     private static final String V211="\027\017"+V210;
     private static final String V212="\026\020"+V211;
     private static final String V_PEN="\025\021"+V212;
-    boolean desktopModes,identities,adaptive,penInput;
+    private static final String V_INK="\024\022"+V_PEN;
+    boolean desktopModes,identities,adaptive,penInput,inkV2;
     synchronized void desktopStart(int w,int h)throws IOException{
         out.writeByte(DESKTOP_START);out.writeInt(w);out.writeInt(h);out.flush();
     }
@@ -205,8 +207,32 @@ final class Link implements Closeable {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(fresh);
     }
     String peerType="";
-    String names(String name) throws IOException {
-        byte[] b=(name+V_PEN).getBytes("UTF-8");
+    private static final String V_USB="\023\023"+V_INK;
+    // ADB acknowledges the local TCP hop, not delivery on the far device.
+    // Credit is returned only after the far application consumes the complete frame.
+    static final class VideoWindow {
+        private int pending;
+        synchronized boolean reserve(int waitMs)throws IOException{
+            long until=System.nanoTime()+waitMs*1000000L;
+            while(pending>=3){
+                long left=until-System.nanoTime();
+                if(left<=0)return false;
+                try{wait((left+999999)/1000000);}
+                catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}
+            }
+            pending++;return true;
+        }
+        synchronized void received()throws IOException{
+            if(pending<=0)throw new IOException("Unexpected video acknowledgement");
+            pending--;notifyAll();
+        }
+    }
+    VideoWindow usb;
+    void receivedVideo()throws IOException{if(usb!=null)signal(USB_RECEIVED);}
+    boolean readyVideo(int waitMs)throws IOException{return usb==null||usb.reserve(waitMs);}
+    String names(String name)throws IOException{return names(name,false);}
+    String names(String name,boolean cable) throws IOException {
+        byte[] b=(name+(cable?V_USB:V_INK)).getBytes("UTF-8");
         out.writeShort(b.length);
         out.write(b);
         out.flush();
@@ -216,6 +242,8 @@ final class Link implements Closeable {
         in.readFully(b);
         String rawName=new String(b,"UTF-8");
         peerType=rawName.startsWith("\u200b")?"pc":rawName.startsWith("\u200c")?"tablet":rawName.startsWith("\u200d")?"phone":"";
+        if(cable&&rawName.endsWith(V_USB))usb=new VideoWindow();
+        inkV2=rawName.endsWith(V_INK);
         penInput=rawName.endsWith(V_PEN);
         adaptive=rawName.endsWith(V212);
         identities=rawName.endsWith(V211);
@@ -237,9 +265,10 @@ final class Link implements Closeable {
         if(!controlsSupported)return;
         out.writeByte(CONTROL);out.writeLong(grant);out.flush();
     }
-    synchronized void touch(Touch action)throws IOException{
+    synchronized void touch(Touch action)throws IOException{writeTouch(action);out.flush();}
+    void writeTouch(Touch action)throws IOException{
         if(!controlsSupported)return;
-        out.writeByte(GESTURE);action.write(out);out.flush();
+        out.writeByte(GESTURE);action.write(out);
     }
     synchronized void audio(byte[] block,int count)throws IOException{
         if(!controlsSupported||count<0||count>3840||count%4!=0)throw new IOException("PCM block");

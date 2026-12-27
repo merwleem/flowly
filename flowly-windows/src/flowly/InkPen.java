@@ -12,8 +12,9 @@ final class InkPen implements AutoCloseable {
         int InjectSyntheticPointerInput(Pointer device,Pointer data,int count);
         void DestroySyntheticPointerDevice(Pointer device);
         int GetSystemMetrics(int index);
+        Pointer SetThreadDpiAwarenessContext(Pointer context);
     }
-    private static final int PT_PEN=3, FEEDBACK_NONE=3, IN_RANGE=2, IN_CONTACT=4,
+    private static final int PT_PEN=3, FEEDBACK_NONE=3, IN_RANGE=2, IN_CONTACT=4, FIRST_BUTTON=16,
             DOWN=0x10000, UPDATE=0x20000, UP=0x40000, CANCELED=0x8000,
             PEN_MASK_PRESSURE=1, INVERTED_ERASER=6;
     // Win64 POINTER_TYPE_INFO: 8-byte aligned union. POINTER_INFO is 96 bytes.
@@ -22,7 +23,8 @@ final class InkPen implements AutoCloseable {
     private final Memory data=new Memory(152);
     private Pointer device;
     private int lastX,lastY,tool;
-    boolean contact;
+    boolean contact,inRange;
+    private int originX,originY;
     InkPen(){
         if(Native.POINTER_SIZE!=8)throw new IllegalStateException("Windows x64 required");
         device=api.CreateSyntheticPointerDevice(PT_PEN,1,FEEDBACK_NONE);
@@ -35,30 +37,52 @@ final class InkPen implements AutoCloseable {
         data.setInt(INFO+4,1);
         data.setInt(INFO+12,flags);
         data.setInt(INFO+32,lastX);data.setInt(INFO+36,lastY);
+        data.setInt(INFO+48,lastX);data.setInt(INFO+52,lastY);
         data.setInt(PEN,tool);data.setInt(PEN+4,PEN_MASK_PRESSURE);data.setInt(PEN+8,pressure);
-        if(api.InjectSyntheticPointerInput(device,data,1)==0)
-            throw new IllegalStateException("Pen input: "+Native.getLastError());
+        if(api.InjectSyntheticPointerInput(device,data,1)==0){
+            int error=Native.getLastError();
+            // Some Windows builds derive the tip button from IN_CONTACT themselves.
+            if(error==87&&(flags&FIRST_BUTTON)!=0){
+                data.setInt(INFO+12,flags&~FIRST_BUTTON);
+                if(api.InjectSyntheticPointerInput(device,data,1)!=0)return;
+                error=Native.getLastError();
+            }
+            throw new IllegalStateException("Ошибка ввода пера "+error);
+        }
     }
     void sample(Touch e,int x,int y){
-        if(e.kind!=Touch.PEN_DOWN&&!contact)return;
-        // The injection API measures physical pixels from the top left of the virtual desktop.
-        int px=x-api.GetSystemMetrics(76),py=y-api.GetSystemMetrics(77);
-        tool=(e.duration&Touch.ERASER)!=0?INVERTED_ERASER:0;
-        if(e.kind==Touch.PEN_UP){
-            if(px!=lastX||py!=lastY){
-                lastX=px;lastY=py;inject(UPDATE|IN_RANGE|IN_CONTACT,0);
+        if(e.kind==Touch.PEN_LEAVE){if(!contact)cancel();return;}
+        if(e.kind==Touch.PEN_HOVER&&contact)return;
+        if(e.kind!=Touch.PEN_DOWN&&e.kind!=Touch.PEN_HOVER&&!contact)return;
+        // The entire transformation and injection must use the same physical DPI context.
+        Pointer old=api.SetThreadDpiAwarenessContext(Pointer.createConstant(-4));
+        try{
+            if(!inRange||e.kind==Touch.PEN_DOWN){
+                originX=api.GetSystemMetrics(76);originY=api.GetSystemMetrics(77);
             }
-            inject(UP,0);contact=false;return;
-        }
-        lastX=px;lastY=py;
-        int flags=e.kind==Touch.PEN_DOWN?DOWN:UPDATE;
-        inject(flags|IN_RANGE|IN_CONTACT,e.duration&~Touch.ERASER);
-        contact=true;
+            int px=x-originX,py=y-originY;
+            int force=e.duration&~Touch.ERASER;
+            tool=(e.duration&Touch.ERASER)!=0?INVERTED_ERASER:0;
+            if(e.kind==Touch.PEN_UP){
+                if(px!=lastX||py!=lastY){
+                    lastX=px;lastY=py;inject(UPDATE|IN_RANGE|IN_CONTACT|FIRST_BUTTON,1);
+                }
+                inject(UP|IN_RANGE,0);contact=false;
+                return;
+            }
+            lastX=px;lastY=py;
+            if(e.kind==Touch.PEN_HOVER||!inRange){
+                inject(UPDATE|IN_RANGE,0);inRange=true;
+                if(e.kind==Touch.PEN_HOVER)return;
+            }
+            inject((e.kind==Touch.PEN_DOWN?DOWN:UPDATE)|IN_RANGE|IN_CONTACT|FIRST_BUTTON,Math.max(1,force));
+            contact=true;
+        }finally{if(old!=null)api.SetThreadDpiAwarenessContext(old);}
     }
     void cancel(){
-        if(!contact)return;
-        try{inject(UP|CANCELED,0);}catch(RuntimeException|LinkageError ignored){}
-        contact=false;
+        if(!inRange)return;
+        try{inject(contact?UP|CANCELED:UPDATE,0);}catch(RuntimeException|LinkageError ignored){}
+        contact=inRange=false;
     }
     @Override public void close(){
         if(device==null)return;

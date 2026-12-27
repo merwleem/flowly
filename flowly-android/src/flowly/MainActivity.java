@@ -1682,7 +1682,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.15.1",14,muted,450),24);
+        add(right,center("flowly  ·  2.15.2",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1730,7 +1730,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
     }
     private void about(){
-        sheet("О программе","flowly 2.15.1  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.15.2  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -2153,7 +2153,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         desktopGuide=sheet("Управление компьютером","На ПК выберите «Показ и управление». На планшете нажмите значок касания, чтобы включить управление.",(dlg,col)->{
             add(col,option(Art.TOUCH,"Клик и двойной клик","Коснитесь один или два раза. Долгое нажатие или касание двумя пальцами — правая кнопка.",true,false,null),16);
             add(col,option(Art.ARROW,"Перетаскивание","Ведите одним пальцем, затем отпустите.",false,false,null),4);
-            if(s.link.penInput)add(col,option(Art.TOUCH,"Перо и нажим","Рисуйте активным стилусом. В графическом редакторе выберите Windows Ink и кисть с чувствительностью к нажиму.",false,false,null),4);
+            if(s.link.penInput)add(col,option(Art.TOUCH,"Перо и нажим","Рисуйте активным стилусом. Если он работает как мышь, включите «Режим пера Windows Ink» в параметрах просмотра. В графическом редакторе выберите Windows Ink и кисть с чувствительностью к нажиму.",false,false,null),4);
             add(col,option(Art.DOWN,"Прокрутка","Ведите двумя пальцами вверх или вниз.",false,false,null),4);
             add(col,option(Art.EXPAND,"Масштаб","Сведите или разведите два пальца. Работает в программах с поддержкой Ctrl и колеса мыши.",false,true,null),4);
             add(col,text("Стрелка — Esc, домик — показать рабочий стол. Кнопка с ползунками возвращает панель.",14,muted,450),14);
@@ -2192,7 +2192,9 @@ public final class MainActivity extends Activity implements Session.Ui {
         watch.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)fitVideo();});
         watch.setOnClickListener(v->{wheelUsed=true;fullscreen(!full);});
         watch.setMotionEventSplittingEnabled(false);
-        watch.setOnTouchListener(new RemoteInput(s));
+        RemoteInput remote=new RemoteInput(s);
+        watch.setOnTouchListener(remote);
+        watch.setOnHoverListener(remote::hover);
         topWatch=row();pad(topWatch,8,10);
         LinearLayout top=row();top.setBackground(round(overlayPanel,30));pad(top,14,10);
         icon(top,Art.CAST,accent,20);space(top,9);
@@ -2260,6 +2262,16 @@ public final class MainActivity extends Activity implements Session.Ui {
     private void viewerOptions(Session s){
         wheelUsed=true;
         sheet(s.peer,resolution.getText().toString(),(dlg,col)->{
+            if(s.desktop()&&s.link.penInput){
+                boolean ink=prefs.getBoolean("inkOnly",false);
+                add(col,toggle(Art.TOUCH,"Режим пера Windows Ink",
+                    "Включите, если планшет определяет перо как палец. Касания тоже будут рисовать. Нажим зависит от устройства.",
+                    ink,()->{
+                        prefs.edit().putBoolean("inkOnly",!ink).apply();
+                        dlg.dismiss();
+                        toast(ink?"Автоопределение пера":"Windows Ink для всех касаний");
+                    }),10);
+            }
             section(col,"Размер изображения",12);
             String[] hints={"Весь экран с сохранением пропорций","Без полос, края обрезаются","Без полос, пропорции изменятся"};
             for(int i=0;i<3;i++){
@@ -2475,15 +2487,36 @@ public final class MainActivity extends Activity implements Session.Ui {
         private int penId=-1,penValue;
         private boolean penTool(MotionEvent e,int index){
             int tool=e.getToolType(index);
-            return session.desktop()&&session.link.penInput&&
-                    (tool==MotionEvent.TOOL_TYPE_STYLUS||tool==MotionEvent.TOOL_TYPE_ERASER);
+            if(!session.desktop()||!session.link.penInput)return false;
+            return tool==MotionEvent.TOOL_TYPE_STYLUS||tool==MotionEvent.TOOL_TYPE_ERASER||
+                (index==0&&(prefs.getBoolean("inkOnly",false)||
+                  (tool!=MotionEvent.TOOL_TYPE_FINGER&&e.isFromSource(android.view.InputDevice.SOURCE_STYLUS))));
+        }
+        private boolean hovering;
+        boolean hover(View v,MotionEvent e){
+            if(!driving||display==null||session.inputGrant==0||session.closed||sliding||
+                !session.link.inkV2||held||e.getPointerCount()==0||!penTool(e,0))return false;
+            if(e.getToolType(0)==MotionEvent.TOOL_TYPE_MOUSE)return false;
+            float x=e.getX()-display.getX(),y=e.getY()-display.getY();
+            int w=display.getWidth(),h=display.getHeight();
+            if(e.getActionMasked()==MotionEvent.ACTION_HOVER_EXIT||x<0||y<0||x>=w||y>=h){
+                if(hovering)session.sendTouch(new Touch(session.inputGrant,Touch.PEN_LEAVE,0,new float[]{0,0}));
+                hovering=false;return true;
+            }
+            hovering=true;
+            session.sendTouch(new Touch(session.inputGrant,Touch.PEN_HOVER,
+                e.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER?Touch.ERASER:0,
+                new float[]{Touch.unit(x,0,w),Touch.unit(y,0,h)}));
+            return true;
         }
         private void penSample(MotionEvent e,int index,int history,int kind){
             float x=history<0?e.getX(index):e.getHistoricalX(index,history);
             float y=history<0?e.getY(index):e.getHistoricalY(index,history);
             float pressure=history<0?e.getPressure(index):e.getHistoricalPressure(index,history);
             if(!Float.isFinite(x)||!Float.isFinite(y)||!Float.isFinite(pressure)){lift();return;}
-            lastX=Touch.unit(x,originX,width);lastY=Touch.unit(y,originY,height);
+            // Include any translation of the video inside the viewer, including cropped edges.
+            lastX=Touch.unit(x,display.getX(),display.getWidth());
+            lastY=Touch.unit(y,display.getY(),display.getHeight());
             int force=kind==Touch.PEN_UP?0:Math.round(1024*Math.max(0f,Math.min(1f,pressure)));
             penValue=force|(e.getToolType(index)==MotionEvent.TOOL_TYPE_ERASER?Touch.ERASER:0);
             session.sendTouch(new Touch(grant,kind,penValue,new float[]{lastX,lastY}));
@@ -2494,7 +2527,8 @@ public final class MainActivity extends Activity implements Session.Ui {
         }
         private void beginPen(MotionEvent e,int index){
             if(held)lift();
-            ignored=false;inside=true;streaming=true;
+            ignored=false;inside=true;streaming=true;hovering=false;
+            watch.requestUnbufferedDispatch(e);
             grant=session.inputGrant;penId=e.getPointerId(index);down=e.getEventTime();
             penSample(e,index,-1,Touch.PEN_DOWN);
         }
@@ -2549,8 +2583,11 @@ public final class MainActivity extends Activity implements Session.Ui {
             if(penId>=0){
                 int index=e.findPointerIndex(penId);
                 if(index<0){lift();return true;}
-                if(event==MotionEvent.ACTION_MOVE){
+                if(event==MotionEvent.ACTION_MOVE||event==MotionEvent.ACTION_UP){
                     for(int i=0;i<e.getHistorySize()&&penId>=0;i++)penSample(e,index,i,Touch.PEN_MOVE);
+                    if(penId<0)return true;
+                }
+                if(event==MotionEvent.ACTION_MOVE){
                     if(penId>=0)penSample(e,index,-1,Touch.PEN_MOVE);
                 }else if(event==MotionEvent.ACTION_UP||(event==MotionEvent.ACTION_POINTER_UP&&e.getActionIndex()==index)){
                     if((e.getFlags()&MotionEvent.FLAG_CANCELED)!=0)lift();

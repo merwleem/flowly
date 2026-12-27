@@ -11,12 +11,17 @@ final class DesktopPointer {
     private final int left=InputEvent.BUTTON1_DOWN_MASK,right=InputEvent.BUTTON3_DOWN_MASK;
     private boolean down,drag,two,moved;
     private InkPen pen;
-    private boolean penUnavailable;
+    private Rectangle pixels;
+    private volatile long inkUntil;
+    private long retryAt;
+    synchronized void captureBounds(Rectangle capture){pixels=new Rectangle(capture);}
+    boolean inkVisible(){return inkUntil!=0&&System.nanoTime()<inkUntil;}
     private int startX,startY,mode;
     private long started,last;
     private double centerY,span;
     DesktopPointer(Flow owner, GraphicsDevice primary)throws AWTException{
         this.owner=owner;area=owner.display==null?primary.getDefaultConfiguration().getBounds():owner.display.area;
+        pixels=owner.display==null?DisplayTarget.primaryPixels(primary):area;
         robot=new Robot(primary);robot.setAutoDelay(0);
         Net.work(()->{
             while(!owner.closed&&owner.pointer==null&&owner.controlApproved){
@@ -24,7 +29,7 @@ final class DesktopPointer {
             }
             while(!owner.closed&&owner.pointer==this&&owner.controlApproved){
                 try{Thread.sleep(200);}catch(InterruptedException e){break;}
-                synchronized(this){if((down||pen!=null&&pen.contact)&&System.nanoTime()-last>1300000000L)reset();}
+                synchronized(this){if((down||pen!=null&&pen.inRange)&&System.nanoTime()-last>1300000000L)reset();}
             }
             synchronized(this){reset();if(pen!=null){pen.close();pen=null;}}
         });
@@ -36,7 +41,8 @@ final class DesktopPointer {
     private int x(float n){return area.x+Math.round(n*(area.width-1));}
     private int y(float n){return area.y+Math.round(n*(area.height-1));}
     synchronized void reset(){
-        if(pen!=null&&pen.contact)pen.cancel();
+        if(pen!=null)pen.cancel();
+        inkUntil=0;
         if(drag)robot.mouseRelease(left);
         down=drag=two=moved=false;mode=0;
     }
@@ -49,7 +55,7 @@ final class DesktopPointer {
     }
     synchronized void apply(Touch e){
         if(!owner.controlApproved||owner.closed||owner.paused||e.grant!=owner.grant||owner.pointer!=this)return;
-        if(owner.display!=null&&!owner.display.valid()){reset();return;}
+        if(owner.display!=null&&!owner.display.canStream()){reset();return;}
         long now=System.nanoTime();last=now;
         if(e.kind==Touch.CANCEL||e.kind==Touch.HOME||e.kind==Touch.BACK){
             reset();
@@ -59,17 +65,22 @@ final class DesktopPointer {
         }
         int px=x(e.xy[0]),py=y(e.xy[1]);
         if(e.pen()){
-            if(!owner.link.penInput||penUnavailable)return;
+            if(!owner.link.penInput||(!owner.link.inkV2&&e.kind>=Touch.PEN_HOVER)||now<retryAt)return;
             try{
-                if(e.kind==Touch.PEN_DOWN){
-                    reset();
+                if(e.kind==Touch.PEN_DOWN||e.kind==Touch.PEN_HOVER){
+                    if(down||drag||(e.kind==Touch.PEN_DOWN&&pen!=null&&pen.contact))reset();
                     if(pen==null)pen=new InkPen();
                 }
-                if(pen!=null)pen.sample(e,px,py);
+                if(pen!=null){
+                    // Robot uses Java user units. Windows Ink requires the unscaled capture rectangle.
+                    pen.sample(e,pixels.x+Math.round(e.xy[0]*(pixels.width-1)),
+                                 pixels.y+Math.round(e.xy[1]*(pixels.height-1)));
+                    inkUntil=pen.inRange?now+1400000000L:0;
+                }
             }catch(RuntimeException|LinkageError failure){
-                penUnavailable=true;
                 if(pen!=null){pen.close();pen=null;}
-                owner.status("Ввод пером недоступен. Проверьте поддержку Windows Ink.");
+                inkUntil=0;retryAt=now+250000000L;
+                owner.status("Windows Ink · "+failure.getMessage());
             }
             return;
         }

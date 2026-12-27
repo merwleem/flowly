@@ -124,6 +124,35 @@ final class Expressive {
         final int mood;
         long start=System.nanoTime();
         final Pulse animation=new Pulse(()->{repaint();return isShowing();});
+        boolean inFlight;
+        static final Path2D dropPath=new Path2D.Float();
+        static {
+            dropPath.moveTo(0,-6);dropPath.curveTo(-1,-4,-4.5,0,-4.5,2);
+            dropPath.curveTo(-4.5,8,4.5,8,4.5,2);dropPath.curveTo(4.5,0,1,-4,0,-6);
+        }
+        static void goodbye(Graphics graphics,double x,double y,double size,double t,float tile,float alpha){
+            if(alpha<=0)return;
+            Graphics2D g=smooth(graphics);
+            g.translate(x,y);g.scale(size/108,size/108);
+            g.setComposite(AlphaComposite.SrcOver.derive(alpha*tile));
+            g.setColor(mix(bunnyTile,new Color(0x102045),45));g.fillRoundRect(0,0,108,108,68,68);
+            g.setComposite(AlphaComposite.SrcOver.derive(alpha));
+            double bob=Math.sin(t*Math.PI/1.9);
+            g.translate(0,-1.7*bob);g.rotate(Math.toRadians(-4+2*bob),54,64);
+            g.setColor(Color.WHITE);g.fill(Bunny.head);
+            g.setColor(new Color(0x172546));g.fill(Bunny.eye);g.fill(Bunny.nose);
+            float k=Farewell.wink(t);
+            g.fill(new Ellipse2D.Double(60,59+4.7*k,6,10-9.4*k));
+            g.setComposite(AlphaComposite.SrcOver.derive(k*alpha));g.fill(Bunny.wink);
+            g.setComposite(AlphaComposite.SrcOver.derive(alpha));g.setStroke(new BasicStroke(2,1,1));
+            g.drawArc(49,77,10,8,20,140);
+            float u=Farewell.drop(t),a=Farewell.opacity(t);
+            g.translate(68+4*u,68+21*u*u);g.scale(.65+.35*a,.68+.42*a);
+            g.setComposite(AlphaComposite.SrcOver.derive(a*alpha));
+            g.setColor(new Color(0x249eee));g.fill(dropPath);
+            g.setColor(new Color(255,255,255,210));g.fill(new Ellipse2D.Double(-2.6,0,2,2));
+            g.dispose();
+        }
         Mascot(int reaction,int size){
             mood=reaction;
             setPreferredSize(new Dimension(size,size));setMaximumSize(getPreferredSize());
@@ -132,7 +161,9 @@ final class Expressive {
         protected void paintComponent(Graphics g){
             int d=Math.min(getWidth(),getHeight());
             double t=pref.getBoolean("motion",true)?(System.nanoTime()-start)*1e-9:0;
-            Bunny.draw(g,0,0,d,t,bunnyTile,bunnyFace,bunnySpark,mood);
+            if(inFlight)return;
+            if(mood==2)goodbye(g,0,0,d,t==0?.76:t,1,1);
+            else Bunny.draw(g,0,0,d,t,bunnyTile,bunnyFace,bunnySpark,mood);
         }
     }
 
@@ -150,7 +181,16 @@ final class Expressive {
         Stage(App a,Flow f){
             app=a;flow=f;add(a.canvas,DEFAULT_LAYER);
             dock.setLayout(new BorderLayout(4,0));pad(dock,5,7);
-            JLabel handle=label("⠿",23,FAINT);pad(handle,4,9);
+            JComponent handle=new JComponent(){
+                @Override protected void paintComponent(Graphics graphics){
+                    Graphics2D g=smooth(graphics);
+                    g.setColor(FAINT);
+                    for(int i=-1;i<=1;i++)
+                        g.fill(new Ellipse2D.Double(getWidth()*.5-2,getHeight()*.5+i*6.5-2,4,4));
+                    g.dispose();
+                }
+            };
+            handle.setPreferredSize(new Dimension(32,38));
             handle.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));handle.setToolTipText("Перетащите панель");
             MouseAdapter drag=new MouseAdapter(){
                 Point origin;

@@ -359,7 +359,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     }
     private final class Bunny extends View {
         final Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);
-        final long birth=SystemClock.uptimeMillis();
+        long birth=SystemClock.uptimeMillis();
         final boolean live;
         final int coat,face,spark;
         final int mood;
@@ -427,7 +427,41 @@ public final class MainActivity extends Activity implements Session.Ui {
         star.quadTo(71.5f,58f,72.5f,55f);
         star.close();
     }
+        final Path dropPath=new Path();
+        {
+            dropPath.moveTo(0,-6);dropPath.cubicTo(-1,-4,-4.5f,0,-4.5f,2);
+            dropPath.cubicTo(-4.5f,8,4.5f,8,4.5f,2);dropPath.cubicTo(4.5f,0,1,-4,0,-6);
+        }
+        void farewell(Canvas c,float t,float tile){
+            c.save();
+            brush.setColor(colors.scheme.primaryPalette.tone(31));brush.setAlpha(Math.round(255*tile));
+            c.drawRoundRect(0,0,108,108,34,34,brush);
+            float bob=(float)Math.sin(t*Math.PI/1.9);
+            c.translate(0,-1.7f*bob);c.rotate(-4+2*bob,54,64);
+            brush.setColor(Color.WHITE);c.drawPath(head,brush);
+            brush.setColor(0xff172546);c.drawPath(eye,brush);c.drawPath(nose,brush);
+            float k=Farewell.wink(t);
+            c.save();c.scale(1,1-.94f*k,63,64);
+            c.drawOval(60,59,66,69,brush);c.restore();
+            brush.setAlpha(Math.round(k*255));c.drawPath(wink,brush);
+            brush.setAlpha(255);brush.setStrokeCap(Paint.Cap.ROUND);
+            c.drawArc(49,77,59,85,200,140,false,sadBrush());
+            brush.setStyle(Paint.Style.FILL);
+            float u=Farewell.drop(t),alpha=Farewell.opacity(t);
+            c.translate(68+4*u,68+21*u*u);c.scale(.65f+.35f*alpha,.68f+.42f*alpha);
+            brush.setColor(0xff249eee);brush.setAlpha(Math.round(alpha*255));c.drawPath(dropPath,brush);
+            brush.setColor(Color.WHITE);brush.setAlpha(Math.round(alpha*210));c.drawCircle(-1.6f,1,1,brush);
+            c.restore();
+        }
         @Override protected void onDraw(Canvas c){
+            if(mood==2){
+                float scale=Math.min(getWidth(),getHeight())/108f;
+                c.save();c.scale(scale,scale);
+                farewell(c,live?(SystemClock.uptimeMillis()-birth)%3800*.001f:.76f,1);
+                c.restore();
+                if(live&&isShown())postInvalidateOnAnimation();
+                return;
+            }
             float t=live?(SystemClock.uptimeMillis()-(mood==0?0:birth))%5600*.001f:0;
             float bob=(float)Math.sin(t*Math.PI/1.4);
             float sz=Math.min(getWidth(),getHeight())/108f;
@@ -437,7 +471,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             c.translate(0,-bob*3);c.rotate(bob*6,54,68);
             brush.setColor(face);c.drawPath(head,brush);
             brush.setColor(coat);c.drawPath(nose,brush);
-            if(mood==2||mood==4){
+            if(mood==4){
                 c.drawArc(49,77,59,84,190,160,false,sadBrush());
                 brush.setStyle(Paint.Style.FILL);
                 c.drawOval(60,61,66,69,brush);
@@ -452,16 +486,17 @@ public final class MainActivity extends Activity implements Session.Ui {
                 float y=33+3*bob;brush.setColor(0xffa32b25);c.drawCircle(87,y,13,brush);
                 brush.setColor(Color.WHITE);c.drawRoundRect(85,y-8,89,y+2,2,2,brush);c.drawCircle(87,y+6,2,brush);
             }
-            float k=mood==2||mood==4?0:1+.22f*(float)Math.sin(t*Math.PI/.7);
+            float k=mood==4?0:1+.22f*(float)Math.sin(t*Math.PI/.7);
             c.scale(k,k,73,59);brush.setColor(spark);c.drawPath(star,brush);
             c.restore();if(live&&isShown())postInvalidateOnAnimation();
         }
         private Paint sadBrush(){brush.setStyle(Paint.Style.STROKE);brush.setStrokeWidth(2);return brush;}
     }
-    private void reaction(int mood){
+    private Bunny reaction(int mood){
         Bunny bunny=new Bunny(true,mood);
         left.addView(bunny,lp(d(84),d(84)));
-        if(motion()&&entering)appear(bunny,9,0,.7f);
+        if(mood!=2&&motion()&&entering)appear(bunny,9,0,.7f);
+        return bunny;
     }
     private Bunny badge;
     private Dialog tour;
@@ -1773,7 +1808,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.16.1",14,muted,450),24);
+        add(right,center("flowly  ·  2.16.2",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1821,7 +1856,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
     }
     private void about(){
-        sheet("О программе","flowly 2.16.1  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.16.2  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -2213,10 +2248,16 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Свернуть приложение",Art.PHONE,primary,onPrimary,()->moveTaskToBack(true)),22);
         add(right,button("Остановить показ",Art.STOP,redBox,error,()->s.end(Session.ENDED,Link.END)),8);
     }
+    private long farewellStart;
     private void finished(Session s){
         scaffold(false,false);
         boolean normal=s.liveAt!=0;
-        reaction(normal?2:4);
+        Bunny target=reaction(normal?2:4);
+        if(normal&&farewellStart!=0&&motion()){
+            target.birth=farewellStart;
+            if(SystemClock.uptimeMillis()-farewellStart<Farewell.END*1000)
+                showFarewell(target);
+        }
         title(normal?"Показ завершён":"Нет подключения",s.result,0);
         if(normal&&!s.wired)trustButton(s);
         if(normal)add(right,note(Art.TV,s.peer+"  ·  "+time((s.finishedAt-s.liveAt)/1000),onTonal,tonal),wide?0:24);
@@ -2460,9 +2501,20 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(controls==null||s.phase!=WATCH)return;
         controls.removeAllViews();
         controls.setOrientation(side?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
-        TextView grip=center(side?"•••":"⠿",16,Color.WHITE,600);
+        final boolean horizontalDots=side;
+        View grip=new View(this){
+            final Paint dot=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas){
+                dot.setColor(Color.WHITE);
+                float x=getWidth()*.5f,y=getHeight()*.5f;
+                for(int i=-1;i<=1;i++){
+                    float offset=i*6.5f*dp;
+                    canvas.drawCircle(x+(horizontalDots?offset:0),y+(horizontalDots?0:offset),2*dp,dot);
+                }
+            }
+        };
         grip.setContentDescription("Перетащить панель");
-        controls.addView(grip,lp(d(side?48:26),d(side?27:46)));
+        controls.addView(grip,lp(d(side?48:26),d(side?32:46)));
         draggable(grip,()->side?rail:controls);
         boolean allow=s.inputGrant!=0;
         tool(Art.ROTATE,Color.WHITE,overlay,"Повернуть экран",()->{
@@ -2951,6 +3003,66 @@ public final class MainActivity extends Activity implements Session.Ui {
         try{root.draw(out);}catch(RuntimeException unsupported){return null;}
         return Bitmap.createScaledBitmap(sample,Math.max(4,w/3),Math.max(4,h/3),true);
     }
+    // Only the result screen is sampled. Never take a snapshot of the video surface.
+    private void showFarewell(Bunny target){
+        View content=root.getChildAt(root.getChildCount()-1);
+        target.setVisibility(View.INVISIBLE);
+        View veil=new View(this){
+            final Paint haze=new Paint(Paint.FILTER_BITMAP_FLAG);
+            final Rect bounds=new Rect();
+            final int[] here=new int[2],there=new int[2];
+            Bitmap sample;
+            @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+                sample=null;
+            }
+            @Override protected void onDraw(Canvas canvas){
+                float t=(SystemClock.uptimeMillis()-target.birth)*.001f;
+                if(t>=Farewell.END||!motion()){
+                    postOnAnimation(()->{
+                        if(getParent()==root){target.setVisibility(View.VISIBLE);root.removeView(this);}
+                    });
+                    t=Farewell.END;
+                }
+                int w=getWidth(),h=getHeight();
+                if(sample==null&&content.getWidth()>0&&content.getHeight()>0){
+                    int sw=Math.max(8,Math.min(240,w/6)),sh=Math.max(8,Math.min(240,h/6));
+                    Bitmap b=Bitmap.createBitmap(sw,sh,Bitmap.Config.ARGB_8888);
+                    Canvas small=new Canvas(b);small.drawColor(bg);
+                    small.scale(sw/(float)w,sh/(float)h);
+                    try{content.draw(small);}catch(RuntimeException unsupported){small.drawColor(bg);}
+                    sample=Bitmap.createScaledBitmap(b,sw/3,sh/3,true);
+                }
+                float slide=Farewell.slide(t),reveal=Farewell.reveal(t);
+                if(sample!=null){
+                    int zoom=(int)(w*.035f*(1-reveal));
+                    bounds.set(-zoom,-zoom,w+zoom,h+zoom);
+                    haze.setAlpha(Math.round(255*(1-reveal)));
+                    canvas.drawBitmap(sample,null,bounds,haze);
+                }
+                canvas.drawARGB(Math.round(255*Farewell.dim(t)),6,13,31);
+                target.getLocationInWindow(there);getLocationInWindow(here);
+                float endX=there[0]-here[0]+target.getWidth()*.5f;
+                float endY=there[1]-here[1]+target.getHeight()*.5f;
+                float size=Math.min(d(218),Math.min(w,h)*.54f)*Farewell.zoom(t);
+                float scale=(size*(1-slide)+slide*target.getWidth())/108f;
+                float x=w*.5f+(endX-w*.5f)*slide;
+                float y=h*.5f+(endY-h*.5f)*slide-d(26)*4*slide*(1-slide);
+                float alpha=Farewell.arrive(t);
+                if(alpha>0){
+                    canvas.save();canvas.translate(x,y);canvas.scale(scale,scale);canvas.translate(-54,-54);
+                    if(alpha<1)canvas.saveLayerAlpha(0,0,108,108,Math.round(255*alpha));
+                    target.farewell(canvas,t,slide);
+                    if(alpha<1)canvas.restore();
+                    canvas.restore();
+                }
+                if(t<Farewell.END)postInvalidateOnAnimation();
+            }
+        };
+        veil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        veil.setClickable(true);
+        veil.setOnClickListener(v->{target.setVisibility(View.VISIBLE);root.removeView(v);farewellStart=0;});
+        root.addView(veil,new FrameLayout.LayoutParams(MATCH,MATCH));
+    }
     private void screenTransition(boolean opening,Bitmap sample){
         FrameLayout veil=new FrameLayout(this);
         veil.setBackgroundColor(bg);
@@ -3025,6 +3137,8 @@ public final class MainActivity extends Activity implements Session.Ui {
         boolean wasSharing=lastScreen==100+WATCH.ordinal()||lastScreen==100+LIVE.ordinal();
         boolean sharing=watching||(s!=null&&s.phase==LIVE);
         boolean transition=motion()&&lastScreen>=0&&wasSharing!=sharing;
+        if(s==null||s.phase!=DONE)farewellStart=0;
+        else if(transition&&wasSharing&&s.liveAt!=0)farewellStart=SystemClock.uptimeMillis();
         Bitmap prior=transition&&sharing?frostSample():null;
         int stage=page==FILES&&s==null?(drop==null?(!picked.isEmpty()||!sharedUrl.isEmpty()?1:0):
             drop.done||drop.uploaded?3:2):-1;
@@ -3059,7 +3173,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }
         if(transition){
             if(sharing)screenTransition(true,prior);
-            else{
+            else if(farewellStart==0){
                 // Sample the destination after layout. Never retain the disconnected screen.
                 View destination=root.getChildAt(root.getChildCount()-1);
                 if(destination!=null)destination.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){

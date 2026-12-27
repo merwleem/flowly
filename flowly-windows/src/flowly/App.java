@@ -97,21 +97,32 @@ public final class App extends JFrame {
         });
         MotionPane(){super(new BorderLayout());}
         void enter(int dir){
-            timer.stop();p=1;fade.stop();frost=null;
+            timer.stop();p=1;clearTransition();
             if(!pref.getBoolean("motion",true))return;
             start=System.nanoTime();p=0;direction=dir;timer.start();
         }
         java.awt.image.BufferedImage frost;
         long transitionStart;
         boolean opening;
+        Expressive.Mascot landing;
+        void clearTransition(){
+            fade.stop();frost=null;
+            if(landing!=null){
+                landing.inFlight=false;landing.repaint();landing=null;
+            }
+        }
         final Pulse fade=new Pulse(()->{
-            if(!isShowing()||System.nanoTime()-transitionStart>=460000000L)frost=null;
+            double duration=landing==null?.46:Farewell.END;
+            if(!isShowing()||(System.nanoTime()-transitionStart)*1e-9>=duration)clearTransition();
             repaint();return frost!=null;
         });
         // Only sample the connection panel or home page, never the remote desktop.
-        void transition(boolean connect){
-            fade.stop();frost=null;timer.stop();p=1;
+        void transition(boolean connect,Expressive.Mascot target){
+            clearTransition();timer.stop();p=1;previous=null;
             if(!pref.getBoolean("motion",true)||!isShowing()||getWidth()<2||getHeight()<2)return;
+            if(!connect&&target!=null&&target.isShowing()){
+                landing=target;target.inFlight=true;
+            }
             int w=Math.max(8,Math.min(220,getWidth()/6)),h=Math.max(8,Math.min(180,getHeight()/6));
             var sample=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
             Graphics2D g=sample.createGraphics();
@@ -122,11 +133,21 @@ public final class App extends JFrame {
                 var k=new java.awt.image.Kernel(i==0?5:1,i==0?1:5,kernel);
                 sample=new java.awt.image.ConvolveOp(k,java.awt.image.ConvolveOp.EDGE_NO_OP,null).filter(sample,null);
             }
-            opening=connect;frost=sample;transitionStart=System.nanoTime();fade.start();
+            opening=connect;frost=sample;transitionStart=System.nanoTime();
+            if(landing!=null)landing.start=transitionStart;
+            fade.start();
         }
         protected void paintChildren(Graphics graphics){
             if(frost==null){paintPage(graphics);return;}
             super.paintChildren(graphics);
+            if(landing!=null){
+                if(landing.isShowing()){
+                    Point end=SwingUtilities.convertPoint(landing,0,0,this);
+                    paintFarewell(graphics,getWidth(),getHeight(),frost,end,landing.getWidth(),
+                        (System.nanoTime()-transitionStart)*1e-9);
+                }
+                return;
+            }
             double t=Math.min(1,(System.nanoTime()-transitionStart)/460000000.);
             double u=t*t*(3-2*t);
             Graphics2D g=(Graphics2D)graphics.create();
@@ -136,6 +157,21 @@ public final class App extends JFrame {
             g.drawImage(frost,-x,-y,getWidth()+2*x,getHeight()+2*y,null);
             g.setComposite(AlphaComposite.SrcOver.derive((float)(.28*(1-u))));
             g.setColor(SOFT);g.fillRect(0,0,getWidth(),getHeight());g.dispose();
+        }
+        static void paintFarewell(Graphics graphics,int w,int h,java.awt.image.BufferedImage sample,Point end,int d,double t){
+            Graphics2D g=(Graphics2D)graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            float reveal=Farewell.reveal(t),slide=Farewell.slide(t);
+            int zoom=(int)(w*.035*(1-reveal));
+            g.setComposite(AlphaComposite.SrcOver.derive(1-reveal));
+            g.drawImage(sample,-zoom,-zoom,w+zoom*2,h+zoom*2,null);
+            g.setComposite(AlphaComposite.SrcOver.derive(Farewell.dim(t)));
+            g.setColor(new Color(0x060d1f));g.fillRect(0,0,w,h);
+            double size=Math.min(242,Math.min(w,h)*.54)*Farewell.zoom(t)*(1-slide)+slide*d;
+            double x=(w-size)*.5+(end.x+(d-w)*.5)*slide;
+            double y=(h-size)*.5+(end.y+(d-h)*.5)*slide-26*4*slide*(1-slide);
+            Expressive.Mascot.goodbye(g,x,y,size,t,slide,Farewell.arrive(t));
+            g.dispose();
         }
         private void paintPage(Graphics graphics){
             if(p>=1){super.paintChildren(graphics);return;}
@@ -228,6 +264,7 @@ public final class App extends JFrame {
     JLabel brand;
     final Expressive.Navigation navStrip=new Expressive.Navigation(this);
     int reaction;
+    Expressive.Mascot resultMark;
     App(){
         super("flowly");setIconImage(new ImageIcon("mark.png").getImage());
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
@@ -403,12 +440,14 @@ public final class App extends JFrame {
         }
         navStrip.select(page);
         top.add(navStrip,BorderLayout.EAST);body.add(top,BorderLayout.NORTH);
+        resultMark=null;
         if(reaction!=0){
             int mood=reaction;reaction=0;
-            JPanel group=row();group.add(new Expressive.Mascot(mood,48));group.add(label("flowly",25,INK));
+            resultMark=new Expressive.Mascot(mood,48);
+            JPanel group=row();group.add(resultMark);group.add(label("flowly",25,INK));
             top.remove(brand);top.add(group,BorderLayout.WEST);
             javax.swing.Timer restore=new javax.swing.Timer(3600,e->{
-                if(top.isShowing()){top.remove(group);top.add(brand,BorderLayout.WEST);top.revalidate();top.repaint();}
+                if(top.isShowing()){resultMark=null;top.remove(group);top.add(brand,BorderLayout.WEST);top.revalidate();top.repaint();}
             });
             restore.setRepeats(false);restore.start();
         }
@@ -506,7 +545,7 @@ public final class App extends JFrame {
     Flow recorded;
     void active(Flow f){
         if(recorded!=f){
-            if(!f.files)((MotionPane)body).transition(true);
+            if(!f.files)((MotionPane)body).transition(true,null);
             recorded=f;
             if(pref.getBoolean("history",true)){
                 String when=java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy   HH:mm"));
@@ -577,7 +616,7 @@ public final class App extends JFrame {
         if(pendingUpdate!=null)SwingUtilities.invokeLater(this::offerUpdate);
         if(leaving){
             root.validate();
-            ((MotionPane)body).transition(false);
+            ((MotionPane)body).transition(false,resultMark);
         }
     }
     void remember(){
@@ -805,7 +844,7 @@ public final class App extends JFrame {
             if(JOptionPane.showOptionDialog(this,new GlidePane(log),"История трансляций",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Закрыть","Очистить"},null)==1)pref.remove("recent");
         }),8);
         add(first,a,12);b=card(SOFT);
-        add(b,label("Обновления · 2.16.1",21,INK),0);
+        add(b,label("Обновления · 2.16.2",21,INK),0);
         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
         add(b,label("О программе",20,INK),18);

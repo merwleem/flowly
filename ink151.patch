@@ -1,0 +1,384 @@
+diff --git a/README.md b/README.md
+index 5d8b843..04fb41e 100644
+--- a/README.md
++++ b/README.md
+@@ -76,3 +76,7 @@
+ Отладка даёт компьютеру расширенный доступ. Доверяй только своему ПК и отключи отладку после работы. flowly использует временное перенаправление ADB и обычное подтверждение сеанса. Для показа экрана по кабелю Wi-Fi и режим модема не нужны. Вкладка файлов по-прежнему работает по сети.
+ 
+ Для отдельного рабочего стола нужен Virtual Display Driver на ПК. Выбери «Как на устройстве», 16:9 или 4:3. flowly запрашивает ближайший доступный режим драйвера. Настройки уже установленного VDD сохраняются. Если нужен весь рабочий стол на планшете 4:3 без полос, выбери 4:3. Для трансляции 16:9 доступны «Вместить» (весь кадр), «Заполнить» (срезает края) и «Растянуть» (изменяет пропорции). Эти параметры есть в меню просмотра Android и на панели просмотра Windows.
++
++### Рисование на планшете
++
++Обновите оба устройства, включите «Второй монитор» или запросите экран ПК по USB или Wi-Fi. На ПК разрешите «Показ и управление», в просмотре Android включите управление значком касания. Для нажима нужен активный стилус, передающий давление Android. Выберите Windows Ink в редакторе и кисть с привязкой размера или непрозрачности к нажиму. При работе пером касания пальцами в том же жесте игнорируются. Передача нажатия пера не проверялась на устройстве.
+diff --git a/flowly-android/src/flowly/Link.java b/flowly-android/src/flowly/Link.java
+index 52ad3b7..c4cd061 100644
+--- a/flowly-android/src/flowly/Link.java
++++ b/flowly-android/src/flowly/Link.java
+@@ -148,7 +148,8 @@ final class Link implements Closeable {
+     private static final String V210="\030\016"+V21;
+     private static final String V211="\027\017"+V210;
+     private static final String V212="\026\020"+V211;
+-    boolean desktopModes,identities,adaptive;
++    private static final String V_PEN="\025\021"+V212;
++    boolean desktopModes,identities,adaptive,penInput;
+     synchronized void desktopStart(int w,int h)throws IOException{
+         out.writeByte(DESKTOP_START);out.writeInt(w);out.writeInt(h);out.flush();
+     }
+@@ -205,7 +206,7 @@ final class Link implements Closeable {
+     }
+     String peerType="";
+     String names(String name) throws IOException {
+-        byte[] b=(name+V212).getBytes("UTF-8");
++        byte[] b=(name+V_PEN).getBytes("UTF-8");
+         out.writeShort(b.length);
+         out.write(b);
+         out.flush();
+@@ -215,6 +216,7 @@ final class Link implements Closeable {
+         in.readFully(b);
+         String rawName=new String(b,"UTF-8");
+         peerType=rawName.startsWith("\u200b")?"pc":rawName.startsWith("\u200c")?"tablet":rawName.startsWith("\u200d")?"phone":"";
++        penInput=rawName.endsWith(V_PEN);
+         adaptive=rawName.endsWith(V212);
+         identities=rawName.endsWith(V211);
+         desktopModes=rawName.endsWith(V210);
+diff --git a/flowly-android/src/flowly/MainActivity.java b/flowly-android/src/flowly/MainActivity.java
+index a296fbb..24f94cf 100644
+--- a/flowly-android/src/flowly/MainActivity.java
++++ b/flowly-android/src/flowly/MainActivity.java
+@@ -2150,9 +2150,10 @@ public final class MainActivity extends Activity implements Session.Ui {
+     private void showDesktopGuide(Session s){
+         if(!s.desktop()||Session.active!=s||s.closed||watch==null||isFinishing()||isDestroyed()||desktopGuide!=null)return;
+         wheelUsed=true;
+-        desktopGuide=sheet("Управление компьютером","На ПК выберите «Показ и управление». На планшете нажмите значок касания, чтобы включить мышь.",(dlg,col)->{
++        desktopGuide=sheet("Управление компьютером","На ПК выберите «Показ и управление». На планшете нажмите значок касания, чтобы включить управление.",(dlg,col)->{
+             add(col,option(Art.TOUCH,"Клик и двойной клик","Коснитесь один или два раза. Долгое нажатие или касание двумя пальцами — правая кнопка.",true,false,null),16);
+             add(col,option(Art.ARROW,"Перетаскивание","Ведите одним пальцем, затем отпустите.",false,false,null),4);
++            if(s.link.penInput)add(col,option(Art.TOUCH,"Перо и нажим","Рисуйте активным стилусом. В графическом редакторе выберите Windows Ink и кисть с чувствительностью к нажиму.",false,false,null),4);
+             add(col,option(Art.DOWN,"Прокрутка","Ведите двумя пальцами вверх или вниз.",false,false,null),4);
+             add(col,option(Art.EXPAND,"Масштаб","Сведите или разведите два пальца. Работает в программах с поддержкой Ctrl и колеса мыши.",false,true,null),4);
+             add(col,text("Стрелка — Esc, домик — показать рабочий стол. Кнопка с ползунками возвращает панель.",14,muted,450),14);
+@@ -2400,16 +2401,20 @@ public final class MainActivity extends Activity implements Session.Ui {
+             public void run(){
+                 if(!held)return;
+                 if(session.closed||!driving||display==null||session.inputGrant!=grant||
+-                        !hasWindowFocus()||SystemClock.uptimeMillis()-down>30000){
++                        !hasWindowFocus()||(penId<0&&SystemClock.uptimeMillis()-down>30000)){
+                     lift();return;
+                 }
++                if(penId>=0){
++                    session.sendTouch(new Touch(grant,Touch.PEN_MOVE,penValue,new float[]{lastX,lastY}));
++                    handler.postDelayed(this,350);return;
++                }
+                 if(count>0)frame(Touch.MOVE,SystemClock.uptimeMillis());else stream(Touch.MOVE,lastX,lastY,SystemClock.uptimeMillis());
+             }
+         };
+         private void lift(){
+             if(session.desktop()){
+                 if(held)session.sendTouch(new Touch(grant,Touch.CANCEL,0,new float[0]));
+-                handler.removeCallbacks(refresh);count=0;held=false;ignored=true;return;
++                handler.removeCallbacks(refresh);count=0;penId=-1;held=false;ignored=true;return;
+             }
+             if(count>0){frame(Touch.UP,SystemClock.uptimeMillis());count=0;}
+             else if(held)stream(Touch.UP,lastX,lastY,SystemClock.uptimeMillis());
+@@ -2467,6 +2472,32 @@ public final class MainActivity extends Activity implements Session.Ui {
+             if(n>=pts.length)n=pts.length-2;
+             pts[n++]=a;pts[n++]=b;
+         }
++        private int penId=-1,penValue;
++        private boolean penTool(MotionEvent e,int index){
++            int tool=e.getToolType(index);
++            return session.desktop()&&session.link.penInput&&
++                    (tool==MotionEvent.TOOL_TYPE_STYLUS||tool==MotionEvent.TOOL_TYPE_ERASER);
++        }
++        private void penSample(MotionEvent e,int index,int history,int kind){
++            float x=history<0?e.getX(index):e.getHistoricalX(index,history);
++            float y=history<0?e.getY(index):e.getHistoricalY(index,history);
++            float pressure=history<0?e.getPressure(index):e.getHistoricalPressure(index,history);
++            if(!Float.isFinite(x)||!Float.isFinite(y)||!Float.isFinite(pressure)){lift();return;}
++            lastX=Touch.unit(x,originX,width);lastY=Touch.unit(y,originY,height);
++            int force=kind==Touch.PEN_UP?0:Math.round(1024*Math.max(0f,Math.min(1f,pressure)));
++            penValue=force|(e.getToolType(index)==MotionEvent.TOOL_TYPE_ERASER?Touch.ERASER:0);
++            session.sendTouch(new Touch(grant,kind,penValue,new float[]{lastX,lastY}));
++            held=kind!=Touch.PEN_UP;
++            handler.removeCallbacks(refresh);
++            if(held)handler.postDelayed(refresh,350);
++            else{penId=-1;ignored=true;}
++        }
++        private void beginPen(MotionEvent e,int index){
++            if(held)lift();
++            ignored=false;inside=true;streaming=true;
++            grant=session.inputGrant;penId=e.getPointerId(index);down=e.getEventTime();
++            penSample(e,index,-1,Touch.PEN_DOWN);
++        }
+         @Override public boolean onTouch(View v,MotionEvent e){
+             int event=e.getActionMasked();
+             // The same handler must receive the entire gesture. Let View handle
+@@ -2498,6 +2529,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+                 startX=e.getX();startY=e.getY();originX=display.getLeft();originY=display.getTop();
+                 width=display.getWidth();height=display.getHeight();
+                 inside=startX>=originX&&startY>=originY&&startX<originX+width&&startY<originY+height;
++                if(inside&&penTool(e,0)){beginPen(e,0);return true;}
+                 grant=session.inputGrant;down=e.getEventTime();n=0;
+                 addPoint(startX,startY);
+                 streaming=inside&&session.link.liveGestures;
+@@ -2514,6 +2546,24 @@ public final class MainActivity extends Activity implements Session.Ui {
+                 ignored=true;return true;
+             }
+             if(!inside){if(event==MotionEvent.ACTION_UP)fullscreen(!full);return true;}
++            if(penId>=0){
++                int index=e.findPointerIndex(penId);
++                if(index<0){lift();return true;}
++                if(event==MotionEvent.ACTION_MOVE){
++                    for(int i=0;i<e.getHistorySize()&&penId>=0;i++)penSample(e,index,i,Touch.PEN_MOVE);
++                    if(penId>=0)penSample(e,index,-1,Touch.PEN_MOVE);
++                }else if(event==MotionEvent.ACTION_UP||(event==MotionEvent.ACTION_POINTER_UP&&e.getActionIndex()==index)){
++                    if((e.getFlags()&MotionEvent.FLAG_CANCELED)!=0)lift();
++                    else penSample(e,index,-1,Touch.PEN_UP);
++                }
++                return true; // ignore fingers and palm contacts during a pen stroke
++            }
++            if(event==MotionEvent.ACTION_POINTER_DOWN&&penTool(e,e.getActionIndex())){
++                int index=e.getActionIndex();
++                float x=e.getX(index),y=e.getY(index);
++                if(x>=originX&&x<originX+width&&y>=originY&&y<originY+height)beginPen(e,index);
++                return true;
++            }
+             if(streaming&&session.link.multi){multi(e);return true;}
+             double distance=Math.hypot(e.getX()-startX,e.getY()-startY);
+             if(distance>d(5))moved=true;
+diff --git a/flowly-android/src/flowly/Session.java b/flowly-android/src/flowly/Session.java
+index b5f8cea..b32c294 100644
+--- a/flowly-android/src/flowly/Session.java
++++ b/flowly-android/src/flowly/Session.java
+@@ -302,15 +302,15 @@ final class Session {
+     synchronized void sendTouch(Touch action){
+         if(closed||host||phase!=Phase.WATCH||action.grant!=inputGrant||!action.valid())return;
+         // Preserve the boundaries between consecutive swipes, even on a slow link.
+-        if(action.kind==Touch.MOVE&&touches.size()>=3){
++        if(action.motion()&&touches.size()>=(action.pen()?16:3)){
+             Touch previous=null;
+             for(Touch t:touches)previous=t;
+-            if(previous!=null&&previous.kind==Touch.MOVE)touches.remove(previous);
++            if(previous!=null&&previous.kind==action.kind)touches.remove(previous);
+         }
+         if(!touches.offer(action)){
+-            for(Touch t:touches)if(t.kind==Touch.MOVE&&touches.remove(t))break;
++            for(Touch t:touches)if(t.motion()&&touches.remove(t))break;
+             if(!touches.offer(action)){
+-                if(action.kind!=Touch.MOVE)fail(DISCONNECTED);
++                if(!action.motion())fail(DISCONNECTED);
+                 return;
+             }
+         }
+diff --git a/flowly-android/src/flowly/Touch.java b/flowly-android/src/flowly/Touch.java
+index 427713a..28a8a36 100644
+--- a/flowly-android/src/flowly/Touch.java
++++ b/flowly-android/src/flowly/Touch.java
+@@ -5,6 +5,11 @@ import java.io.*;
+ /** Bounded stroke or ordered pointer frame in coordinates relative to the visible video area. */
+ final class Touch {
+     static final int STROKE=1, BACK=2, HOME=3, START=4, MOVE=5, UP=6, ADD=7, REMOVE=8, CANCEL=18, MAX=10, LIMIT=48;
++    // Pen samples keep the same framing as gestures. For these types only, the
++    // duration field contains Windows Ink pressure (0..1024) and an eraser bit.
++    static final int PEN_DOWN=19,PEN_MOVE=20,PEN_UP=21,ERASER=2048;
++    boolean pen(){return kind>=PEN_DOWN&&kind<=PEN_UP;}
++    boolean motion(){return kind==MOVE||kind==PEN_MOVE;}
+     final long grant;
+     final int kind,duration;
+     final float[] xy;
+@@ -14,6 +19,8 @@ final class Touch {
+     private static boolean unit(float x){return x>=0&&x<=1;}
+     boolean valid(){
+         if(grant==0)return false;
++        if(pen())return xy.length==2&&unit(xy[0])&&unit(xy[1])
++                &&duration>=0&&(duration&~ERASER)<=1024;
+         if(kind==BACK||kind==HOME||kind==CANCEL)return duration==0&&xy.length==0;
+         if(kind>=START&&kind<REMOVE+MAX){
+             int count=xy.length/2;
+diff --git a/flowly-windows/src/flowly/DesktopPointer.java b/flowly-windows/src/flowly/DesktopPointer.java
+index 54b7aad..e2afe3c 100644
+--- a/flowly-windows/src/flowly/DesktopPointer.java
++++ b/flowly-windows/src/flowly/DesktopPointer.java
+@@ -10,6 +10,8 @@ final class DesktopPointer {
+     private final Rectangle area;
+     private final int left=InputEvent.BUTTON1_DOWN_MASK,right=InputEvent.BUTTON3_DOWN_MASK;
+     private boolean down,drag,two,moved;
++    private InkPen pen;
++    private boolean penUnavailable;
+     private int startX,startY,mode;
+     private long started,last;
+     private double centerY,span;
+@@ -22,9 +24,9 @@ final class DesktopPointer {
+             }
+             while(!owner.closed&&owner.pointer==this&&owner.controlApproved){
+                 try{Thread.sleep(200);}catch(InterruptedException e){break;}
+-                synchronized(this){if(down&&System.nanoTime()-last>1300000000L)reset();}
++                synchronized(this){if((down||pen!=null&&pen.contact)&&System.nanoTime()-last>1300000000L)reset();}
+             }
+-            reset();
++            synchronized(this){reset();if(pen!=null){pen.close();pen=null;}}
+         });
+     }
+     private void move(int x,int y){
+@@ -34,6 +36,7 @@ final class DesktopPointer {
+     private int x(float n){return area.x+Math.round(n*(area.width-1));}
+     private int y(float n){return area.y+Math.round(n*(area.height-1));}
+     synchronized void reset(){
++        if(pen!=null&&pen.contact)pen.cancel();
+         if(drag)robot.mouseRelease(left);
+         down=drag=two=moved=false;mode=0;
+     }
+@@ -55,6 +58,22 @@ final class DesktopPointer {
+             return;
+         }
+         int px=x(e.xy[0]),py=y(e.xy[1]);
++        if(e.pen()){
++            if(!owner.link.penInput||penUnavailable)return;
++            try{
++                if(e.kind==Touch.PEN_DOWN){
++                    reset();
++                    if(pen==null)pen=new InkPen();
++                }
++                if(pen!=null)pen.sample(e,px,py);
++            }catch(RuntimeException|LinkageError failure){
++                penUnavailable=true;
++                if(pen!=null){pen.close();pen=null;}
++                owner.status("Ввод пером недоступен. Проверьте поддержку Windows Ink.");
++            }
++            return;
++        }
++        if(pen!=null&&pen.contact)return;
+         if(e.kind==Touch.START){
+             reset();started=now;down=true;startX=px;startY=py;
+             move(px,py);return;
+diff --git a/flowly-windows/src/flowly/InkPen.java b/flowly-windows/src/flowly/InkPen.java
+new file mode 100644
+index 0000000..6699799
+--- /dev/null
++++ b/flowly-windows/src/flowly/InkPen.java
+@@ -0,0 +1,69 @@
++package ru.pereliv.flow;
++
++import com.sun.jna.Memory;
++import com.sun.jna.Native;
++import com.sun.jna.Pointer;
++import com.sun.jna.win32.StdCallLibrary;
++
++/** One Windows Ink pen per approved remote control session. Only Windows x64 is packaged. */
++final class InkPen implements AutoCloseable {
++    interface User extends StdCallLibrary {
++        Pointer CreateSyntheticPointerDevice(int type,int count,int feedback);
++        int InjectSyntheticPointerInput(Pointer device,Pointer data,int count);
++        void DestroySyntheticPointerDevice(Pointer device);
++        int GetSystemMetrics(int index);
++    }
++    private static final int PT_PEN=3, FEEDBACK_NONE=3, IN_RANGE=2, IN_CONTACT=4,
++            DOWN=0x10000, UPDATE=0x20000, UP=0x40000, CANCELED=0x8000,
++            PEN_MASK_PRESSURE=1, INVERTED_ERASER=6;
++    // Win64 POINTER_TYPE_INFO: 8-byte aligned union. POINTER_INFO is 96 bytes.
++    private static final int INFO=8,PEN=INFO+96;
++    private final User api=Native.load("user32",User.class);
++    private final Memory data=new Memory(152);
++    private Pointer device;
++    private int lastX,lastY,tool;
++    boolean contact;
++    InkPen(){
++        if(Native.POINTER_SIZE!=8)throw new IllegalStateException("Windows x64 required");
++        device=api.CreateSyntheticPointerDevice(PT_PEN,1,FEEDBACK_NONE);
++        if(device==null)throw new IllegalStateException("Pen unavailable");
++    }
++    private void inject(int flags,int pressure){
++        data.clear();
++        data.setInt(0,PT_PEN);
++        data.setInt(INFO,PT_PEN);
++        data.setInt(INFO+4,1);
++        data.setInt(INFO+12,flags);
++        data.setInt(INFO+32,lastX);data.setInt(INFO+36,lastY);
++        data.setInt(PEN,tool);data.setInt(PEN+4,PEN_MASK_PRESSURE);data.setInt(PEN+8,pressure);
++        if(api.InjectSyntheticPointerInput(device,data,1)==0)
++            throw new IllegalStateException("Pen input: "+Native.getLastError());
++    }
++    void sample(Touch e,int x,int y){
++        if(e.kind!=Touch.PEN_DOWN&&!contact)return;
++        // The injection API measures physical pixels from the top left of the virtual desktop.
++        int px=x-api.GetSystemMetrics(76),py=y-api.GetSystemMetrics(77);
++        tool=(e.duration&Touch.ERASER)!=0?INVERTED_ERASER:0;
++        if(e.kind==Touch.PEN_UP){
++            if(px!=lastX||py!=lastY){
++                lastX=px;lastY=py;inject(UPDATE|IN_RANGE|IN_CONTACT,0);
++            }
++            inject(UP,0);contact=false;return;
++        }
++        lastX=px;lastY=py;
++        int flags=e.kind==Touch.PEN_DOWN?DOWN:UPDATE;
++        inject(flags|IN_RANGE|IN_CONTACT,e.duration&~Touch.ERASER);
++        contact=true;
++    }
++    void cancel(){
++        if(!contact)return;
++        try{inject(UP|CANCELED,0);}catch(RuntimeException|LinkageError ignored){}
++        contact=false;
++    }
++    @Override public void close(){
++        if(device==null)return;
++        cancel();
++        try{api.DestroySyntheticPointerDevice(device);}catch(LinkageError|RuntimeException ignored){}
++        device=null;data.close();
++    }
++}
+diff --git a/flowly-windows/src/flowly/Link.java b/flowly-windows/src/flowly/Link.java
+index da0e962..12e330b 100644
+--- a/flowly-windows/src/flowly/Link.java
++++ b/flowly-windows/src/flowly/Link.java
+@@ -148,7 +148,8 @@ final class Link implements Closeable {
+     private static final String V210="\030\016"+V21;
+     private static final String V211="\027\017"+V210;
+     private static final String V212="\026\020"+V211;
+-    boolean desktopModes,identities,adaptive;
++    private static final String V_PEN="\025\021"+V212;
++    boolean desktopModes,identities,adaptive,penInput;
+     synchronized void desktopStart(int w,int h)throws IOException{
+         out.writeByte(DESKTOP_START);out.writeInt(w);out.writeInt(h);out.flush();
+     }
+@@ -205,7 +206,7 @@ final class Link implements Closeable {
+     }
+     String peerType="";
+     String names(String name) throws IOException {
+-        byte[] b=(name+V212).getBytes("UTF-8");
++        byte[] b=(name+V_PEN).getBytes("UTF-8");
+         out.writeShort(b.length);
+         out.write(b);
+         out.flush();
+@@ -215,6 +216,7 @@ final class Link implements Closeable {
+         in.readFully(b);
+         String rawName=new String(b,"UTF-8");
+         peerType=rawName.startsWith("\u200b")?"pc":rawName.startsWith("\u200c")?"tablet":rawName.startsWith("\u200d")?"phone":"";
++        penInput=rawName.endsWith(V_PEN);
+         adaptive=rawName.endsWith(V212);
+         identities=rawName.endsWith(V211);
+         desktopModes=rawName.endsWith(V210);
+diff --git a/flowly-windows/src/flowly/Touch.java b/flowly-windows/src/flowly/Touch.java
+index b94cfec..8654ef0 100644
+--- a/flowly-windows/src/flowly/Touch.java
++++ b/flowly-windows/src/flowly/Touch.java
+@@ -5,6 +5,11 @@ import java.io.*;
+ /** Bounded stroke or ordered pointer frame in coordinates relative to the visible video area. */
+ final class Touch {
+     static final int STROKE=1, BACK=2, HOME=3, START=4, MOVE=5, UP=6, ADD=7, REMOVE=8, CANCEL=18, MAX=10, LIMIT=48;
++    // Pen samples keep the same framing as gestures. For these types only, the
++    // duration field contains Windows Ink pressure (0..1024) and an eraser bit.
++    static final int PEN_DOWN=19,PEN_MOVE=20,PEN_UP=21,ERASER=2048;
++    boolean pen(){return kind>=PEN_DOWN&&kind<=PEN_UP;}
++    boolean motion(){return kind==MOVE||kind==PEN_MOVE;}
+     final long grant;
+     final int kind,duration;
+     final float[] xy;
+@@ -14,6 +19,8 @@ final class Touch {
+     private static boolean unit(float x){return x>=0&&x<=1;}
+     boolean valid(){
+         if(grant==0)return false;
++        if(pen())return xy.length==2&&unit(xy[0])&&unit(xy[1])
++                &&duration>=0&&(duration&~ERASER)<=1024;
+         if(kind==BACK||kind==HOME||kind==CANCEL)return duration==0&&xy.length==0;
+         if(kind>=START&&kind<REMOVE+MAX){
+             int count=xy.length/2;

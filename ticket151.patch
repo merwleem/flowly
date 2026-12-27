@@ -1,0 +1,26 @@
+diff --git a/flowly-android/src/flowly/Session.java b/flowly-android/src/flowly/Session.java
+index b32c294..dec052a 100644
+--- a/flowly-android/src/flowly/Session.java
++++ b/flowly-android/src/flowly/Session.java
+@@ -97,7 +97,7 @@ final class Session {
+     private long ticketExpires;
+     synchronized String offerTicket(){
+         if(!wired||closed||phase!=Phase.OFFER||active!=this)return "";
+-        usbTicket=java.util.UUID.randomUUID().toString();
++        usbTicket=java.util.UUID.randomUUID().toString().replace("-","");
+         ticketExpires=SystemClock.elapsedRealtime()+8000;
+         return usbTicket;
+     }
+diff --git a/flowly-windows/src/flowly/UsbBridge.java b/flowly-windows/src/flowly/UsbBridge.java
+index c039def..e7bfb35 100644
+--- a/flowly-windows/src/flowly/UsbBridge.java
++++ b/flowly-windows/src/flowly/UsbBridge.java
+@@ -42,7 +42,7 @@ final class UsbBridge {
+             if(in.readInt()!=0x46555332)throw new IOException();
+             String ticket=in.readUTF();
+             if(ticket.isEmpty())return "";
+-            if(!UUID.fromString(ticket).toString().equals(ticket))throw new IOException();
++            if(!ticket.matches("[0-9a-f]{32}"))throw new IOException();
+             return ticket;
+         }catch(Exception e){throw new IOException("Откройте «Кабель» в flowly на Android. Можно ввести код вручную.");}
+         finally{try{run(exe,selector,"forward","--remove","tcp:"+raw);}catch(IOException ignored){}}

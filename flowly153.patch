@@ -1,0 +1,852 @@
+diff --git a/README.md b/README.md
+index 0aec594..39ee36b 100644
+--- a/README.md
++++ b/README.md
+@@ -65,9 +65,9 @@
+ 
+ Перед публикацией запусти `python3 tools/update-index.py flowly-2.14-stable.apk flowly-2.14-Windows-x64-Setup.exe` и приложи полученный `flowly-updates.json` к релизу для резервной проверки. Для обновления одной платформы передай также последний файл другой платформы с его оригинальным именем.
+ 
+-## USB и второй монитор · 2.15.2
++## USB и второй монитор · 2.15.3
+ 
+-1. Установи flowly 2.15.2 на Windows и Android. Возьми USB-кабель с передачей данных. На Android включи отладку по USB и подтверди ключ своего ПК. Подключи только одно Android-устройство по USB.
++1. Установи flowly 2.15.3 на Windows и Android. Возьми USB-кабель с передачей данных. На Android включи отладку по USB и подтверди ключ своего ПК. Подключи только одно Android-устройство по USB.
+ 2. В Android выбери «Кабель», затем «Запросить экран», «Показать свой экран» или «Второй монитор». Нажми «Подключиться по USB».
+ 3. На ПК выбери «Кабель». ADB уже в установщике. После разрешения отладки flowly подключится автоматически, когда на Android нажмёшь «Подключиться по USB». Подтверди показ на отправителе. Если автоподключение недоступно, на ПК нажми «Ввести код вручную». На некоторых ПК нужен USB-драйвер производителя устройства.
+ 
+@@ -81,4 +81,8 @@
+ 
+ Обновите оба устройства, включите «Второй монитор» или запросите экран ПК по USB или Wi-Fi. На ПК разрешите «Показ и управление», в просмотре Android включите управление значком касания. Для нажима нужен активный стилус, передающий давление Android. Выберите Windows Ink в редакторе и кисть с привязкой размера или непрозрачности к нажиму. При работе пером касания пальцами в том же жесте игнорируются. При повторе экрана ввод привязан к физическим пикселям захваченного дисплея. Если ваш планшет передаёт стилус как обычное касание, откройте параметры просмотра и включите «Режим пера Windows Ink». В этом режиме палец тоже рисует. Для возврата жестов выключите переключатель. Передача нажатия пера не проверялась на устройстве.
+ 
+-В 2.15.2 при подключении по кабелю обе стороны подтверждают получение видеокадров. В пути остаётся не более трёх неподтверждённых кадров. Обновите оба устройства, чтобы использовать этот режим.
++В 2.15.3 при наведении активного пера на планшете появляется точка. Для этого планшет должен передавать события наведения. Когда Windows принимает перо, в строке состояния ПК появляется Windows Ink. Если приложение для рисования поддерживает только WinTab, нажим через Windows Ink может быть недоступен.
++
++Для USB в настройках Windows есть отдельное разрешение рабочего стола. По умолчанию используется до 1920 пикселей по длинной стороне. На медленном ПК можно выбрать 1280 или 960 и подключиться заново.
++
++При подключении по кабелю обе стороны подтверждают получение видеокадров. В пути остаётся не более трёх неподтверждённых кадров. Обновите оба устройства, чтобы использовать этот режим.
+diff --git a/flowly-android/AndroidManifest.xml b/flowly-android/AndroidManifest.xml
+index a34aba6..ecdbbdd 100644
+--- a/flowly-android/AndroidManifest.xml
++++ b/flowly-android/AndroidManifest.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-    package="ru.merwleem.flowly.stable" android:versionCode="33" android:versionName="2.15.2">
++    package="ru.merwleem.flowly.stable" android:versionCode="34" android:versionName="2.15.3">
+     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+     <uses-permission android:name="android.permission.INTERNET"/>
+     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+diff --git a/flowly-android/build.sh b/flowly-android/build.sh
+index 73a83ac..b1c1466 100644
+--- a/flowly-android/build.sh
++++ b/flowly-android/build.sh
+@@ -31,9 +31,9 @@ java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target
+ java -Xmx1700m -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 26 --lib "$API" --pg-conf proguard.pro --output "$WORK/dex" "$WORK/code.jar" "$ZX" "$BC" "$WORK/colors.jar"
+ (cd "$WORK/dex" && zip -q "$WORK/app.apk" classes*.dex)
+ "$BT/zipalign" -f -p 4 "$WORK/app.apk" "$WORK/aligned.apk"
+-cp "$WORK/aligned.apk" "$B/flowly-2.15.2-unsigned.apk"
++cp "$WORK/aligned.apk" "$B/flowly-2.15.3-unsigned.apk"
+ if [[ -n "${KEYSTORE:-}" ]]; then
+-    bash sign.sh "$B/flowly-2.15.2-unsigned.apk" "$B/flowly-2.15.2-stable.apk"
++    bash sign.sh "$B/flowly-2.15.3-unsigned.apk" "$B/flowly-2.15.3-stable.apk"
+ else
+     echo "Unsigned APK in $B. Supply the original KEYSTORE to sign the release."
+ fi
+diff --git a/flowly-android/sign-local.cmd b/flowly-android/sign-local.cmd
+index de058e3..774fe27 100644
+--- a/flowly-android/sign-local.cmd
++++ b/flowly-android/sign-local.cmd
+@@ -5,15 +5,15 @@ if not defined ANDROID_HOME set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
+ set "TOOL=%ANDROID_HOME%\build-tools\35.0.0\apksigner.bat"
+ if not exist "%TOOL%" (echo Install Android SDK Build Tools 35.0.0 first. & pause & exit /b 1)
+ if "%~1"=="" (echo Drag the original flowly keystore onto this script. & pause & exit /b 1)
+-if not exist "flowly-2.15.2-unsigned.apk" (echo Missing unsigned APK. & pause & exit /b 1)
+-call "%TOOL%" sign --ks "%~f1" --ks-key-alias flowly --v4-signing-enabled false --out "flowly-2.15.2-check.apk" "flowly-2.15.2-unsigned.apk"
++if not exist "flowly-2.15.3-unsigned.apk" (echo Missing unsigned APK. & pause & exit /b 1)
++call "%TOOL%" sign --ks "%~f1" --ks-key-alias flowly --v4-signing-enabled false --out "flowly-2.15.3-check.apk" "flowly-2.15.3-unsigned.apk"
+ if errorlevel 1 goto failed
+-call "%TOOL%" verify --print-certs "flowly-2.15.2-check.apk" > "flowly-2.15.2-cert.txt"
++call "%TOOL%" verify --print-certs "flowly-2.15.3-check.apk" > "flowly-2.15.3-cert.txt"
+ if errorlevel 1 goto failed
+-findstr /i /c:"certificate SHA-256 digest: 5eb5f302e465d2ab95c09279d6b82fac265f3ca8299efec3df8c707f4f54042d" "flowly-2.15.2-cert.txt" >nul
++findstr /i /c:"certificate SHA-256 digest: 5eb5f302e465d2ab95c09279d6b82fac265f3ca8299efec3df8c707f4f54042d" "flowly-2.15.3-cert.txt" >nul
+ if errorlevel 1 goto failed
+-move /y "flowly-2.15.2-check.apk" "flowly-2.15.2-stable.apk"
+-echo Signed and verified flowly-2.15.2-stable.apk
++move /y "flowly-2.15.3-check.apk" "flowly-2.15.3-stable.apk"
++echo Signed and verified flowly-2.15.3-stable.apk
+ pause
+ exit /b 0
+ :failed
+diff --git a/flowly-android/sign.sh b/flowly-android/sign.sh
+index 13c33c6..d847d7f 100644
+--- a/flowly-android/sign.sh
++++ b/flowly-android/sign.sh
+@@ -2,8 +2,8 @@
+ # Sign locally with the existing key. This script never generates a replacement.
+ set -euo pipefail
+ root=$(cd "$(dirname "$0")" && pwd)
+-infile="${1:-$root/out/flowly-2.15.2-unsigned.apk}"
+-outfile="${2:-$root/out/flowly-2.15.2-stable.apk}"
++infile="${1:-$root/out/flowly-2.15.3-unsigned.apk}"
++outfile="${2:-$root/out/flowly-2.15.3-stable.apk}"
+ : "${KEYSTORE:?Provide the original release keystore}" "${KS_PASS_FILE:?Provide the password file}"
+ fingerprint=$(keytool -exportcert -alias flowly -keystore "$KEYSTORE" -storepass:file "$KS_PASS_FILE" | sha256sum | cut -d' ' -f1)
+ if [[ "$fingerprint" != "$(cat "$root/android.sha256")" ]]; then
+diff --git a/flowly-android/src/flowly/MainActivity.java b/flowly-android/src/flowly/MainActivity.java
+index 17fae48..12d454a 100644
+--- a/flowly-android/src/flowly/MainActivity.java
++++ b/flowly-android/src/flowly/MainActivity.java
+@@ -82,9 +82,9 @@ public final class MainActivity extends Activity implements Session.Ui {
+         if(s!=null&&!s.monitor&&!s.host&&s.joined&&!s.trusted.isEmpty()&&s.phase==CHECK&&readyToWatch())s.foreground.countDown();
+     }
+     @Override public void onWindowFocusChanged(boolean focus){
+-        super.onWindowFocusChanged(focus);if(focus)unlockViewer();
++        super.onWindowFocusChanged(focus);if(focus)unlockViewer();else stopViewerInput();
+     }
+-    @Override protected void onPause(){resumed=false;stopCable();super.onPause();}
++    @Override protected void onPause(){stopViewerInput();resumed=false;stopCable();super.onPause();}
+ 
+     private final Handler handler=new Handler(Looper.getMainLooper());
+     private final Runnable tick=new Runnable(){
+@@ -1682,7 +1682,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
+         section(right,"О программе",20);
+         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
+-        add(right,center("flowly  ·  2.15.2",14,muted,450),24);
++        add(right,center("flowly  ·  2.15.3",14,muted,450),24);
+         TextView credit=center("developed by merwleem :P",14,primary,500);
+         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+         credit.setMinHeight(d(48));
+@@ -1730,7 +1730,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
+     }
+     private void about(){
+-        sheet("О программе","flowly 2.15.2  ·  Android\nРазработчик — merwleem",(dlg,col)->{
++        sheet("О программе","flowly 2.15.3  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
+             section(col,"Лицензии и уведомления",20);
+             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
+@@ -2147,6 +2147,10 @@ public final class MainActivity extends Activity implements Session.Ui {
+         add(right,button("Понятно",Art.CHECK,primary,onPrimary,this::back),18);
+     }
+     private Dialog desktopGuide;
++    private RemoteInput viewerInput;
++    private void stopViewerInput(){
++        if(viewerInput!=null)viewerInput.stop();
++    }
+     private void showDesktopGuide(Session s){
+         if(!s.desktop()||Session.active!=s||s.closed||watch==null||isFinishing()||isDestroyed()||desktopGuide!=null)return;
+         wheelUsed=true;
+@@ -2164,7 +2168,19 @@ public final class MainActivity extends Activity implements Session.Ui {
+     private void viewer(Session s){
+         sliding=false;dock=0;rail=null;side=false;barTap=false;
+         driving=false;wheelUsed=false;manualRotation=false;inputSeen=false;
+-        watch=new FrameLayout(this);watch.setBackgroundColor(Color.BLACK);
++        RemoteInput remote=new RemoteInput(s);
++        viewerInput=remote;
++        watch=new FrameLayout(this){
++            @Override public boolean dispatchHoverEvent(MotionEvent event){
++                return remote.hover(event)||super.dispatchHoverEvent(event);
++            }
++            @Override public PointerIcon onResolvePointerIcon(MotionEvent event,int index){
++                if(driving&&s.inputGrant!=0&&remote.penTool(event,index)&&remote.overVideo(event.getX(index),event.getY(index)))
++                    return PointerIcon.getSystemIcon(getContext(),PointerIcon.TYPE_NULL);
++                return super.onResolvePointerIcon(event,index);
++            }
++        };
++        watch.setBackgroundColor(Color.BLACK);
+         root.addView(watch,new FrameLayout.LayoutParams(MATCH,MATCH));
+         display=new FrameLayout(this);
+         SurfaceView videoSurface=new SurfaceView(this);
+@@ -2192,9 +2208,8 @@ public final class MainActivity extends Activity implements Session.Ui {
+         watch.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)fitVideo();});
+         watch.setOnClickListener(v->{wheelUsed=true;fullscreen(!full);});
+         watch.setMotionEventSplittingEnabled(false);
+-        RemoteInput remote=new RemoteInput(s);
+         watch.setOnTouchListener(remote);
+-        watch.setOnHoverListener(remote::hover);
++        if(s.desktop()&&s.link.penInput)remote.addPreview(watch);
+         topWatch=row();pad(topWatch,8,10);
+         LinearLayout top=row();top.setBackground(round(overlayPanel,30));pad(top,14,10);
+         icon(top,Art.CAST,accent,20);space(top,9);
+@@ -2265,9 +2280,9 @@ public final class MainActivity extends Activity implements Session.Ui {
+             if(s.desktop()&&s.link.penInput){
+                 boolean ink=prefs.getBoolean("inkOnly",false);
+                 add(col,toggle(Art.TOUCH,"Режим пера Windows Ink",
+-                    "Включите, если планшет определяет перо как палец. Касания тоже будут рисовать. Нажим зависит от устройства.",
++                    "Если планшет выдаёт перо за мышь или палец, включите этот режим. Любое касание будет рисовать. Нажим зависит от устройства.",
+                     ink,()->{
+-                        prefs.edit().putBoolean("inkOnly",!ink).apply();
++                        stopViewerInput();prefs.edit().putBoolean("inkOnly",!ink).apply();
+                         dlg.dismiss();
+                         toast(ink?"Автоопределение пера":"Windows Ink для всех касаний");
+                     }),10);
+@@ -2327,7 +2342,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+                 toast("Выберите «Показ и управление» на передающем устройстве при подключении.");
+                 return;
+             }
+-            if(driving&&s.desktop())s.sendTouch(new Touch(s.inputGrant,Touch.CANCEL,0,new float[0]));
++            if(driving)stopViewerInput();
+             driving=!driving;
+             if(driving){
+                 fullscreen(true);
+@@ -2397,7 +2412,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+             inputSeen=true;
+             fullscreen(false);toast("Доступно управление. Нажмите значок касания.");
+         }else if(s.inputGrant==0&&inputSeen){
+-            driving=false;inputSeen=false;fullscreen(false);toast("Управление отключено на другом устройстве.");
++            stopViewerInput();driving=false;inputSeen=false;fullscreen(false);toast("Управление отключено на другом устройстве.");
+         }
+         controlBar(s);
+     }
+@@ -2485,28 +2500,96 @@ public final class MainActivity extends Activity implements Session.Ui {
+             pts[n++]=a;pts[n++]=b;
+         }
+         private int penId=-1,penValue;
++        private View tip;
++        private int radius,hoverDevice=-1,hoverTool;
++        private long hoverTime,hoverGrant;
++        private float hoverX,hoverY;
++        private boolean hovering;
++        private final Runnable leave=this::endHover;
++        private final Runnable stationary=new Runnable(){
++            public void run(){
++                if(!hovering||!driving||!hasWindowFocus()||session.closed||session.inputGrant!=hoverGrant||
++                        sliding||!overVideo(hoverX,hoverY)){endHover();return;}
++                sendHover();
++            }
++        };
++        void addPreview(FrameLayout parent){
++            radius=Math.max(5,d(6));
++            tip=new View(MainActivity.this){
++                final Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);
++                @Override protected void onDraw(Canvas c){
++                    brush.setColor(0xe6111825);c.drawCircle(radius,radius,radius*.92f,brush);
++                    brush.setColor(0xffffffff);c.drawCircle(radius,radius,radius*.70f,brush);
++                    brush.setColor(0xff1967d2);c.drawCircle(radius,radius,radius*.39f,brush);
++                }
++            };
++            tip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
++            tip.setVisibility(View.INVISIBLE);
++            parent.addView(tip,new FrameLayout.LayoutParams(2*radius,2*radius,Gravity.TOP|Gravity.LEFT));
++        }
++        boolean overVideo(float x,float y){
++            return display!=null&&x>=display.getX()&&y>=display.getY()&&
++                    x<display.getX()+display.getWidth()&&y<display.getY()+display.getHeight();
++        }
+         private boolean penTool(MotionEvent e,int index){
++            if(!session.desktop()||!session.link.penInput||index<0||index>=e.getPointerCount())return false;
+             int tool=e.getToolType(index);
+-            if(!session.desktop()||!session.link.penInput)return false;
+-            return tool==MotionEvent.TOOL_TYPE_STYLUS||tool==MotionEvent.TOOL_TYPE_ERASER||
+-                (index==0&&(prefs.getBoolean("inkOnly",false)||
+-                  (tool!=MotionEvent.TOOL_TYPE_FINGER&&e.isFromSource(android.view.InputDevice.SOURCE_STYLUS))));
+-        }
+-        private boolean hovering;
+-        boolean hover(View v,MotionEvent e){
+-            if(!driving||display==null||session.inputGrant==0||session.closed||sliding||
+-                !session.link.inkV2||held||e.getPointerCount()==0||!penTool(e,0))return false;
+-            if(e.getToolType(0)==MotionEvent.TOOL_TYPE_MOUSE)return false;
+-            float x=e.getX()-display.getX(),y=e.getY()-display.getY();
+-            int w=display.getWidth(),h=display.getHeight();
+-            if(e.getActionMasked()==MotionEvent.ACTION_HOVER_EXIT||x<0||y<0||x>=w||y>=h){
+-                if(hovering)session.sendTouch(new Touch(session.inputGrant,Touch.PEN_LEAVE,0,new float[]{0,0}));
+-                hovering=false;return true;
+-            }
+-            hovering=true;
+-            session.sendTouch(new Touch(session.inputGrant,Touch.PEN_HOVER,
+-                e.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER?Touch.ERASER:0,
+-                new float[]{Touch.unit(x,0,w),Touch.unit(y,0,h)}));
++            if(tool==MotionEvent.TOOL_TYPE_STYLUS||tool==MotionEvent.TOOL_TYPE_ERASER)return true;
++            if(index!=0)return false;
++            if(prefs.getBoolean("inkOnly",false)||e.isFromSource(InputDevice.SOURCE_STYLUS)||
++                    e.isFromSource(InputDevice.SOURCE_BLUETOOTH_STYLUS))return true;
++            // Some digitizers change tool type between HOVER_EXIT and DOWN.
++            if(e.getActionMasked()==MotionEvent.ACTION_DOWN&&hoverTime>0&&e.getDeviceId()==hoverDevice&&
++                    e.getEventTime()>=hoverTime&&e.getEventTime()-hoverTime<180&&
++                    Math.hypot(e.getX()-hoverX,e.getY()-hoverY)<d(26))return true;
++            if(!session.extended)return false;
++            InputDevice device=e.getDevice();
++            if(device==null||device.isVirtual())return false;
++            if(device.supportsSource(InputDevice.SOURCE_STYLUS)&&tool!=MotionEvent.TOOL_TYPE_FINGER)return true;
++            // Integrated pen emulation can expose only a mouse pointer. Leave USB/BT mice alone.
++            return Build.VERSION.SDK_INT>=29&&!device.isExternal()&&
++                (tool==MotionEvent.TOOL_TYPE_MOUSE||tool==MotionEvent.TOOL_TYPE_UNKNOWN&&e.isFromSource(InputDevice.SOURCE_MOUSE));
++        }
++        private void hideTip(){
++            handler.removeCallbacks(stationary);handler.removeCallbacks(leave);
++            if(tip!=null)tip.setVisibility(View.INVISIBLE);
++        }
++        private void endHover(){
++            hideTip();
++            if(hovering&&session.link!=null&&session.link.inkV2)
++                session.sendTouch(new Touch(hoverGrant,Touch.PEN_LEAVE,0,new float[]{0,0}));
++            hovering=false;
++        }
++        void stop(){
++            endHover();hoverTime=0;
++            if(held)lift();
++            forwardGesture=false;
++        }
++        private void sendHover(){
++            if(!session.link.inkV2)return;
++            session.sendTouch(new Touch(hoverGrant,Touch.PEN_HOVER,hoverTool,
++                new float[]{Touch.unit(hoverX,display.getX(),display.getWidth()),
++                            Touch.unit(hoverY,display.getY(),display.getHeight())}));
++            handler.removeCallbacks(stationary);handler.postDelayed(stationary,500);
++        }
++        boolean hover(MotionEvent e){
++            if(!driving||display==null||tip==null||session.inputGrant==0||session.closed||sliding||held||e.getPointerCount()==0)return false;
++            if(e.getActionMasked()==MotionEvent.ACTION_HOVER_EXIT){
++                if(!hovering||hoverDevice!=e.getDeviceId())return false;
++                hoverTime=e.getEventTime();hideTip();
++                handler.postDelayed(leave,75);return true;
++            }
++            if(!penTool(e,0)||!overVideo(e.getX(),e.getY())){
++                if(hovering)endHover();
++                return false;
++            }
++            handler.removeCallbacks(leave);
++            hovering=true;hoverGrant=session.inputGrant;hoverTime=e.getEventTime();
++            hoverDevice=e.getDeviceId();hoverX=e.getX();hoverY=e.getY();
++            hoverTool=e.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER?Touch.ERASER:0;
++            tip.setX(hoverX-radius);tip.setY(hoverY-radius);
++            tip.setVisibility(View.VISIBLE);
++            sendHover();
+             return true;
+         }
+         private void penSample(MotionEvent e,int index,int history,int kind){
+@@ -2523,11 +2606,16 @@ public final class MainActivity extends Activity implements Session.Ui {
+             held=kind!=Touch.PEN_UP;
+             handler.removeCallbacks(refresh);
+             if(held)handler.postDelayed(refresh,350);
+-            else{penId=-1;ignored=true;}
++            else{
++                penId=-1;ignored=true;
++                if(session.link.inkV2){
++                    hoverGrant=grant;hovering=true;handler.postDelayed(leave,120);
++                }
++            }
+         }
+         private void beginPen(MotionEvent e,int index){
+             if(held)lift();
+-            ignored=false;inside=true;streaming=true;hovering=false;
++            hideTip();hoverTime=0;ignored=false;inside=true;streaming=true;hovering=false;
+             watch.requestUnbufferedDispatch(e);
+             grant=session.inputGrant;penId=e.getPointerId(index);down=e.getEventTime();
+             penSample(e,index,-1,Touch.PEN_DOWN);
+@@ -2564,6 +2652,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+                 width=display.getWidth();height=display.getHeight();
+                 inside=startX>=originX&&startY>=originY&&startX<originX+width&&startY<originY+height;
+                 if(inside&&penTool(e,0)){beginPen(e,0);return true;}
++                endHover();hoverTime=0;
+                 grant=session.inputGrant;down=e.getEventTime();n=0;
+                 addPoint(startX,startY);
+                 streaming=inside&&session.link.liveGestures;
+@@ -2601,6 +2690,9 @@ public final class MainActivity extends Activity implements Session.Ui {
+                 if(x>=originX&&x<originX+width&&y>=originY&&y<originY+height)beginPen(e,index);
+                 return true;
+             }
++            if(event==MotionEvent.ACTION_MOVE&&e.getPointerCount()==1&&penTool(e,0)){
++                beginPen(e,0);return true;
++            }
+             if(streaming&&session.link.multi){multi(e);return true;}
+             double distance=Math.hypot(e.getX()-startX,e.getY()-startY);
+             if(distance>d(5))moved=true;
+@@ -2673,6 +2765,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+     }
+     private boolean sliding;
+     private void slideVideo(){
++        stopViewerInput();
+         if(display==null||watch==null)return;
+         float from=display.getX();
+         fitVideo();
+@@ -2771,6 +2864,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+         Session s=Session.active;
+         if(s!=null&&tour!=null){tour.dismiss();tour=null;}
+         if(s!=null&&s.monitor){
++            stopViewerInput();viewerInput=null;
+             root.removeAllViews();colors();systemBars(false);inset();
+             scaffold(false,false);
+             title("Беспроводной монитор","Входящая трансляция доверенного устройства",Art.TV);
+@@ -2785,6 +2879,7 @@ public final class MainActivity extends Activity implements Session.Ui {
+         if(watching&&watch!=null){resized();return;}
+         if(full&&!watching)fullscreen(false);
+         if(!watching&&watch!=null){
++            stopViewerInput();viewerInput=null;
+             driving=false;
+             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+         }
+diff --git a/flowly-android/src/flowly/Release.java b/flowly-android/src/flowly/Release.java
+index e83af1d..0fceb5d 100644
+--- a/flowly-android/src/flowly/Release.java
++++ b/flowly-android/src/flowly/Release.java
+@@ -14,7 +14,7 @@ final class Release {
+             URL u=new URL(url);String host=u.getHost();
+             if(!u.getProtocol().equals("https")||!(host.equals("github.com")||host.equals("api.github.com")||host.endsWith(".githubusercontent.com")))throw new IOException();
+             HttpURLConnection c=(HttpURLConnection)u.openConnection();
+-            c.setRequestProperty("User-Agent","flowly/2.15.2");c.setInstanceFollowRedirects(false);
++            c.setRequestProperty("User-Agent","flowly/2.15.3");c.setInstanceFollowRedirects(false);
+             c.setUseCaches(false);c.setConnectTimeout(10000);c.setReadTimeout(25000);
+             int code=c.getResponseCode();
+             if(code==200)return c.getInputStream();
+@@ -62,7 +62,7 @@ final class Release {
+         return n;
+     }
+     static Release parse(String json,boolean pc)throws IOException{
+-        long best=number("2.15.2");Release found=null;
++        long best=number("2.15.3");Release found=null;
+         Pattern preview=Pattern.compile("\"(?:draft|prerelease)\"\\s*:\\s*true");
+         Pattern assets=Pattern.compile("\"assets\"\\s*:\\s*\\[");
+         for(String item:objects(json)){
+diff --git a/flowly-android/src/flowly/ScreenService.java b/flowly-android/src/flowly/ScreenService.java
+index 6dff946..e9b24e1 100644
+--- a/flowly-android/src/flowly/ScreenService.java
++++ b/flowly-android/src/flowly/ScreenService.java
+@@ -176,6 +176,7 @@ public final class ScreenService extends Service {
+             int edge=new int[]{960,1280,1920}[mode];
+             int shortSide=new int[]{540,720,1080}[mode];
+             int bitrate=FrameRate.bitrate(mode,fps);
++            if(desktop&&usb)bitrate=new int[]{8000000,15000000,28000000}[mode]*(fps>=60?4:3)/4;
+             float scale=Math.min(1f,Math.min(edge/(float)Math.max(p.x,p.y),shortSide/(float)Math.min(p.x,p.y)));
+             w=Math.max(32,Math.round(p.x*scale/16f)*16);
+             h=Math.max(32,Math.round(p.y*scale/16f)*16);
+@@ -189,7 +190,7 @@ public final class ScreenService extends Service {
+                 f.setInteger(MediaFormat.KEY_LATENCY,0);
+                 f.setInteger(MediaFormat.KEY_OPERATING_RATE,fps);
+                 f.setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+-                f.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL,usb?.25f:.5f);
++                f.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL,.5f);
+             }
+             if(Build.VERSION.SDK_INT>=29)f.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
+             f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER,100000L);
+@@ -297,7 +298,7 @@ public final class ScreenService extends Service {
+                     if(!s.closed&&!s.hidden){
+                         boolean key=(info.flags&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0;
+                         if(skipUntilSync&&!key)continue;
+-                        if(!s.link.readyVideo(key?65:24)){
++                        if(!s.link.readyVideo(key?95:38)){
+                             skipUntilSync=true;s.requestFrame=true;continue;
+                         }
+                         skipUntilSync=false;
+diff --git a/flowly-android/tests/ReleaseCheck.java b/flowly-android/tests/ReleaseCheck.java
+index aacb15b..6488c85 100644
+--- a/flowly-android/tests/ReleaseCheck.java
++++ b/flowly-android/tests/ReleaseCheck.java
+@@ -11,7 +11,7 @@ public class ReleaseCheck {
+         if(Release.parse(item("2.13","-stable.apk",false),false)!=null)throw new AssertionError();
+         if(Release.parse(item("2.16","-unsigned.apk",false),false)!=null)throw new AssertionError();
+         if(Release.parse(item("2.16",".apk",false),false)!=null)throw new AssertionError("Wrong Android package");
+-        if(Release.parse(item("2.15.2","-stable.apk",false),false)!=null)throw new AssertionError("Same version");
++        if(Release.parse(item("2.15.3","-stable.apk",false),false)!=null)throw new AssertionError("Same version");
+         System.out.println("Release selection OK");
+     }
+ }
+diff --git a/flowly-windows/README.txt b/flowly-windows/README.txt
+index f81e3b2..aea790c 100644
+--- a/flowly-windows/README.txt
++++ b/flowly-windows/README.txt
+@@ -1,4 +1,4 @@
+-flowly 2.15.2 для Windows x64
++flowly 2.15.3 для Windows x64
+ developed by merwleem :P · https://t.me/merwleem
+ 
+ Управление с планшета
+@@ -6,7 +6,7 @@ developed by merwleem :P · https://t.me/merwleem
+ В настройках задайте частоту и разрешение. При одном мониторе используется DXGI с резервным захватом GDI. Реальная частота зависит от компьютера, сети и принимающего устройства.
+ 
+ Установка
+-Запустите flowly-2.15.2-Windows-x64-Setup.exe на Windows 10 или 11 x64. Ярлыки появятся на рабочем столе и в меню «Пуск». Установка выполняется для текущего пользователя. Не запускайте с правами администратора. Удаление доступно через параметры приложений Windows. Установщик не подписан.
++Запустите flowly-2.15.3-Windows-x64-Setup.exe на Windows 10 или 11 x64. Ярлыки появятся на рабочем столе и в меню «Пуск». Установка выполняется для текущего пользователя. Не запускайте с правами администратора. Удаление доступно через параметры приложений Windows. Установщик не подписан.
+ 
+ Подключение
+ Подключите Windows и Android к одной доверенной сети Wi-Fi. Если Windows запросит сетевой доступ для встроенной Java, разрешите только в частной сети. Для передачи экрана используются TCP и UDP 42781, файлов 42791, доверенных приглашений UDP 42785. Не перенаправляйте эти порты в интернет.
+@@ -17,7 +17,7 @@ developed by merwleem :P · https://t.me/merwleem
+ 
+ Левая кнопка мыши выполняет касание, перетаскивание передаёт свайп. Колесо и стрелки прокручивают, ПКМ и Backspace возвращают назад, Home открывает главный экран телефона. F11 разворачивает окно, Esc возвращает панель. Ввод произвольного текста с физической клавиатуры не поддерживается протоколом 2.1.
+ 
+-Чтобы показать рабочий стол, на телефоне или планшете запросите экран ПК. Можно также создать код на ПК и ввести его на Android. В flowly 2.15.2 выберите «Повтор экрана» для повтора основного дисплея или «Второй монитор» для расширения рабочего стола. Подтвердите выбранный режим на ПК. Звук охватывает весь компьютер. Если разрешить управление, клавиатурные команды и клики действуют на весь ПК. Для остановки нажмите «Отключиться».
++Чтобы показать рабочий стол, на телефоне или планшете запросите экран ПК. Можно также создать код на ПК и ввести его на Android. В flowly 2.15.3 выберите «Повтор экрана» для повтора основного дисплея или «Второй монитор» для расширения рабочего стола. Подтвердите выбранный режим на ПК. Звук охватывает весь компьютер. Если разрешить управление, клавиатурные команды и клики действуют на весь ПК. Для остановки нажмите «Отключиться».
+ 
+ Второй монитор
+ Нажмите «Установить драйвер второго монитора» в конце установки или «Установить драйвер» в настройках. В комплекте подписанный пакет Virtual Display Driver 26.12.3 x64 от VirtualDrivers. Ссылка есть в настройках flowly и на https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest. Установка драйвера требует прав администратора. Оставьте один виртуальный дисплей. В параметрах дисплея Windows выберите «Расширить» и задайте удобное расположение и разрешение. Основным должен остаться физический экран. Перетащите окно на второй монитор или нажмите Win + Shift + стрелку в его сторону.
+diff --git a/flowly-windows/components.txt b/flowly-windows/components.txt
+index 89d6f86..90dcd73 100644
+--- a/flowly-windows/components.txt
++++ b/flowly-windows/components.txt
+@@ -1,4 +1,4 @@
+-flowly 2.15.2 • merwleem
++flowly 2.15.3 • merwleem
+ https://github.com/merwleem/flowly
+ Сторонние компоненты сохраняют лицензии своих авторов. В меню доступны тексты лицензий. Документы для отдельных модулей Java находятся в папке runtime/legal.
+ 
+diff --git a/flowly-windows/setup.nsi b/flowly-windows/setup.nsi
+index b858f7d..5033da9 100644
+--- a/flowly-windows/setup.nsi
++++ b/flowly-windows/setup.nsi
+@@ -2,7 +2,7 @@ Unicode true
+ !include "LogicLib.nsh"
+ !include "x64.nsh"
+ Name "flowly"
+-OutFile "..\flowly-2.15.2-Windows-x64-Setup.exe"
++OutFile "..\flowly-2.15.3-Windows-x64-Setup.exe"
+ RequestExecutionLevel user
+ InstallDir "$LOCALAPPDATA\Programs\Pereliv"
+ SetCompressor /SOLID zlib
+@@ -42,7 +42,7 @@ Delete "$DESKTOP\Перелив.lnk"
+ CreateShortcut "$SMPROGRAMS\flowly.lnk" "$INSTDIR\flowly.exe"
+ CreateShortcut "$DESKTOP\flowly.lnk" "$INSTDIR\flowly.exe"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pereliv" "DisplayName" "flowly"
+-WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pereliv" "DisplayVersion" "2.15.2"
++WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pereliv" "DisplayVersion" "2.15.3"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pereliv" "DisplayIcon" "$INSTDIR\flowly.exe"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pereliv" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+ ${If} $0 == 2
+diff --git a/flowly-windows/src/flowly/About.java b/flowly-windows/src/flowly/About.java
+index b684cad..79a834e 100644
+--- a/flowly-windows/src/flowly/About.java
++++ b/flowly-windows/src/flowly/About.java
+@@ -15,7 +15,7 @@ final class About {
+         JDialog dialog=new JDialog(app,"О программе",true);
+         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+         JPanel box=App.card(App.surface);dialog.setContentPane(box);
+-        App.add(box,App.label("flowly 2.15.2  ·  Windows x64",25,App.INK),0);
++        App.add(box,App.label("flowly 2.15.3  ·  Windows x64",25,App.INK),0);
+         App.add(box,App.label("Разработчик — merwleem",15,App.FAINT),6);
+         LinkedHashMap<String,String> pages=new LinkedHashMap<>();
+         pages.put("Обзор и исходники","legal/components.txt");
+diff --git a/flowly-windows/src/flowly/App.java b/flowly-windows/src/flowly/App.java
+index 9fbb9ca..c5106b3 100644
+--- a/flowly-windows/src/flowly/App.java
++++ b/flowly-windows/src/flowly/App.java
+@@ -492,7 +492,7 @@ public final class App extends JFrame {
+             }
+             add(a,label("Можно свернуть это окно. Закрытие завершит показ.",16,FAINT),20);
+             if(f.controlApproved){
+-                JLabel live=label("Управление мышью разрешено",18,INK);add(a,live,20);
++                JLabel live=label("Управление разрешено",18,INK);add(a,live,20);
+                 JButton revoke=button("Отключить управление",RED,INK,f::revoke);
+                 revoke.addActionListener(e->{live.setText("Только показ");revoke.setVisible(false);});
+                 add(a,revoke,12);
+@@ -504,6 +504,10 @@ public final class App extends JFrame {
+     void control(Flow f){
+         status.setText(f.peer+(f.grant==0?"   ·   Только просмотр":"   ·   Мышь и колесо   ·   Назад — ПКМ   ·   Домой — Home   ·   Стрелки — прокрутка"));
+     }
++    static int videoLimit(boolean wired){
++        int index=pref.getInt(wired?"usbQuality":"quality",wired?2:1);
++        return new int[]{960,1280,1920}[Math.max(0,Math.min(2,index))];
++    }
+     void toggleAudio(){if(job!=null){job.sound=!job.sound;mute.setText(job.sound?"Без звука":"Включить звук");}}
+     void maximize(){
+         max=!max;bar.setVisible(!max);setExtendedState(max?MAXIMIZED_BOTH:NORMAL);refresh();
+@@ -660,9 +664,14 @@ public final class App extends JFrame {
+         }),7);
+         add(a,check("near","Показывать устройство в Wi-Fi",true,this::discover),9);
+         add(b,label("Трансляция",25,INK),0);
+-        add(b,label("Разрешение рабочего стола",15,FAINT),14);
++        add(b,label("Разрешение рабочего стола по Wi-Fi",15,FAINT),14);
+         JComboBox<String> quality=new JComboBox<>(new String[]{"Лёгкое · 960","Обычное · 1280","Чёткое · 1920"});
+         quality.setSelectedIndex(pref.getInt("quality",1));quality.addActionListener(e->pref.putInt("quality",quality.getSelectedIndex()));add(b,quality,5);
++        add(b,label("Разрешение рабочего стола по USB",15,FAINT),12);
++        JComboBox<String> usbQuality=new JComboBox<>(new String[]{"Лёгкое · 960","Обычное · 1280","Чёткое · 1920"});
++        usbQuality.setSelectedIndex(pref.getInt("usbQuality",2));
++        usbQuality.addActionListener(e->pref.putInt("usbQuality",usbQuality.getSelectedIndex()));
++        add(b,usbQuality,5);
+         add(b,label("Частота кадров при показе ПК",15,FAINT),12);
+         JComboBox<String> rate=new JComboBox<>(new String[]{"60 кадр/с · Плавно","30 кадр/с · Баланс","20 кадр/с · Экономия","45 кадр/с · Комфорт"});
+         rate.setSelectedIndex(pref.getInt("fps",0));rate.addActionListener(e->pref.putInt("fps",rate.getSelectedIndex()));add(b,rate,5);
+@@ -704,7 +713,7 @@ public final class App extends JFrame {
+             log.setEditable(false);log.setFont(font(15,false));log.setCaretPosition(0);
+             if(JOptionPane.showOptionDialog(this,new GlidePane(log),"История трансляций",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Закрыть","Очистить"},null)==1)pref.remove("recent");
+         }),8);
+-        add(b,label("Обновления · 2.15.2",20,INK),17);
++        add(b,label("Обновления · 2.15.3",20,INK),17);
+         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
+         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
+         add(b,label("О программе",20,INK),18);
+diff --git a/flowly-windows/src/flowly/DesktopPointer.java b/flowly-windows/src/flowly/DesktopPointer.java
+index e3c4894..21691d0 100644
+--- a/flowly-windows/src/flowly/DesktopPointer.java
++++ b/flowly-windows/src/flowly/DesktopPointer.java
+@@ -14,6 +14,11 @@ final class DesktopPointer {
+     private Rectangle pixels;
+     private volatile long inkUntil;
+     private long retryAt;
++    private volatile long inkStatusUntil;
++    private volatile String inkStatus="";
++    String controlStatus(){
++        return System.nanoTime()<inkStatusUntil?inkStatus:"Управление включено";
++    }
+     synchronized void captureBounds(Rectangle capture){pixels=new Rectangle(capture);}
+     boolean inkVisible(){return inkUntil!=0&&System.nanoTime()<inkUntil;}
+     private int startX,startY,mode;
+@@ -76,11 +81,17 @@ final class DesktopPointer {
+                     pen.sample(e,pixels.x+Math.round(e.xy[0]*(pixels.width-1)),
+                                  pixels.y+Math.round(e.xy[1]*(pixels.height-1)));
+                     inkUntil=pen.inRange?now+1400000000L:0;
++                    if(pen.inRange){
++                        inkStatus=pen.contact?"Windows Ink · "+Math.round((e.duration&~Touch.ERASER)*100f/1024)+"%":"Windows Ink · Наведение";
++                        inkStatusUntil=now+1800000000L;
++                    }
+                 }
+             }catch(RuntimeException|LinkageError failure){
+                 if(pen!=null){pen.close();pen=null;}
+                 inkUntil=0;retryAt=now+250000000L;
+-                owner.status("Windows Ink · "+failure.getMessage());
++                inkStatus="Windows Ink · "+failure.getMessage();
++                inkStatusUntil=now+6000000000L;
++                owner.status(inkStatus);
+             }
+             return;
+         }
+diff --git a/flowly-windows/src/flowly/DisplayTarget.java b/flowly-windows/src/flowly/DisplayTarget.java
+index f4484e5..bfbdd90 100644
+--- a/flowly-windows/src/flowly/DisplayTarget.java
++++ b/flowly-windows/src/flowly/DisplayTarget.java
+@@ -208,6 +208,9 @@ final class DisplayTarget implements AutoCloseable {
+     }
+     WString name(){return output.name;}
+     static synchronized DisplayTarget open(int width,int height)throws IOException {
++        return open(width,height,false);
++    }
++    static synchronized DisplayTarget open(int width,int height,boolean wired)throws IOException {
+         if(current!=null)throw new IOException("Предыдущий сеанс ещё завершается. Повторите подключение.");
+         boolean woke=list().isEmpty()&&buffers.get().wakeHidden();
+         IOException failure=null;
+@@ -215,14 +218,14 @@ final class DisplayTarget implements AutoCloseable {
+             if(attempt>0){
+                 try{Thread.sleep(350L*attempt);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
+             }
+-            try{return connect(width,height,woke);}catch(IOException e){
++            try{return connect(width,height,woke,wired);}catch(IOException e){
+                 if(!ENABLE.equals(e.getMessage())&&!SETUP.equals(e.getMessage()))throw e;
+                 failure=e;
+             }
+         }
+         throw failure;
+     }
+-    private static DisplayTarget connect(int width,int height,boolean woke)throws IOException {
++    private static DisplayTarget connect(int width,int height,boolean woke,boolean wired)throws IOException {
+         if(current!=null)throw new IOException("Предыдущий сеанс ещё завершается. Повторите подключение.");
+         Buffers b=buffers.get();
+         ArrayList<Output> choices=new ArrayList<>();
+@@ -252,7 +255,7 @@ final class DisplayTarget implements AutoCloseable {
+             Rectangle r=b.mode(choice.name,REGISTRY);
+             if(width>0&&height>0){
+                 double best=Double.POSITIVE_INFINITY;
+-                int cap=new int[]{960,1280,1920}[App.pref.getInt("quality",1)];
++                int cap=App.videoLimit(wired);
+                 for(int i=0;i<512;i++){
+                     Rectangle candidate=b.mode(choice.name,i);if(candidate==null)break;
+                     if(candidate.width<800||candidate.width>1920||candidate.height<480||candidate.height>1200)continue;
+diff --git a/flowly-windows/src/flowly/Flow.java b/flowly-windows/src/flowly/Flow.java
+index 4a6073f..ca1c776 100644
+--- a/flowly-windows/src/flowly/Flow.java
++++ b/flowly-windows/src/flowly/Flow.java
+@@ -111,7 +111,7 @@ final class Flow {
+                     if(extended){
+                         status("Подключаем второй монитор…");
+                         try{
+-                            display=DisplayTarget.open(clientWidth,clientHeight);
++                            display=DisplayTarget.open(clientWidth,clientHeight,wired);
+                             lastContact=System.nanoTime();
+                             work(()->{
+                                 while(!closed){
+diff --git a/flowly-windows/src/flowly/InkPen.java b/flowly-windows/src/flowly/InkPen.java
+index be0cafd..3f8efd3 100644
+--- a/flowly-windows/src/flowly/InkPen.java
++++ b/flowly-windows/src/flowly/InkPen.java
+@@ -23,6 +23,7 @@ final class InkPen implements AutoCloseable {
+     private final Memory data=new Memory(152);
+     private Pointer device;
+     private int lastX,lastY,tool;
++    private boolean deriveTip;
+     boolean contact,inRange;
+     private int originX,originY;
+     InkPen(){
+@@ -35,16 +36,19 @@ final class InkPen implements AutoCloseable {
+         data.setInt(0,PT_PEN);
+         data.setInt(INFO,PT_PEN);
+         data.setInt(INFO+4,1);
+-        data.setInt(INFO+12,flags);
++        // Keep hover, tip down, drag, tip up and out-of-range on one PT_PEN id.
++        data.setInt(INFO+12,deriveTip?flags&~FIRST_BUTTON:flags);
++        if(!deriveTip)data.setInt(INFO+88,(flags&DOWN)!=0?1:(flags&UP)!=0?2:0);
+         data.setInt(INFO+32,lastX);data.setInt(INFO+36,lastY);
+         data.setInt(INFO+48,lastX);data.setInt(INFO+52,lastY);
+         data.setInt(PEN,tool);data.setInt(PEN+4,PEN_MASK_PRESSURE);data.setInt(PEN+8,pressure);
+         if(api.InjectSyntheticPointerInput(device,data,1)==0){
+             int error=Native.getLastError();
+             // Some Windows builds derive the tip button from IN_CONTACT themselves.
+-            if(error==87&&(flags&FIRST_BUTTON)!=0){
++            if(error==87&&!deriveTip&&(flags&(FIRST_BUTTON|UP))!=0){
++                data.setInt(INFO+88,0);
+                 data.setInt(INFO+12,flags&~FIRST_BUTTON);
+-                if(api.InjectSyntheticPointerInput(device,data,1)!=0)return;
++                if(api.InjectSyntheticPointerInput(device,data,1)!=0){deriveTip=true;return;}
+                 error=Native.getLastError();
+             }
+             throw new IllegalStateException("Ошибка ввода пера "+error);
+@@ -70,8 +74,9 @@ final class InkPen implements AutoCloseable {
+                 inject(UP|IN_RANGE,0);contact=false;
+                 return;
+             }
++            boolean reposition=e.kind==Touch.PEN_DOWN&&(px!=lastX||py!=lastY);
+             lastX=px;lastY=py;
+-            if(e.kind==Touch.PEN_HOVER||!inRange){
++            if(e.kind==Touch.PEN_HOVER||!inRange||reposition){
+                 inject(UPDATE|IN_RANGE,0);inRange=true;
+                 if(e.kind==Touch.PEN_HOVER)return;
+             }
+diff --git a/flowly-windows/src/flowly/Media.java b/flowly-windows/src/flowly/Media.java
+index dd768bc..bd5ea69 100644
+--- a/flowly-windows/src/flowly/Media.java
++++ b/flowly-windows/src/flowly/Media.java
+@@ -45,7 +45,7 @@ final class Media {
+     }
+     void decoder(int w,int h,byte[] sps,byte[] pps)throws Exception{
+         Process old=decoder;decoder=null;if(old!=null)old.destroyForcibly();
+-        int max=fast?1152:2048;
++        int max=fast&&!f.wired?1152:2048;
+         double scale=Math.min(1,max/(double)Math.max(w,h));
+         final int outW=(int)Math.round(w*scale),outH=(int)Math.round(h*scale);
+         Process p=run("-filter_threads","2","-probesize","32","-analyzeduration","0","-flags","low_delay","-thread_type","slice","-threads","2","-f","h264","-blocksize","4096","-i","pipe:0","-an","-vf","scale="+outW+":"+outH+":flags=fast_bilinear","-pix_fmt","bgr24","-fps_mode","passthrough","-threads","1","-flush_packets","1","-f","rawvideo","pipe:1");
+@@ -137,7 +137,7 @@ final class Media {
+         Rectangle screen=f.display==null?DisplayTarget.primaryPixels(primary):f.display.area;
+         if(f.pointer!=null)f.pointer.captureBounds(screen);
+         int sw=screen.width,sh=screen.height;
+-        int limit=new int[]{960,1280,1920}[App.pref.getInt("quality",1)];
++        int limit=App.videoLimit(f.wired);
+         if(f.adaptive)limit=Math.min(limit,Math.max(640,f.clientWidth));
+         double ratio=Math.min(Math.sqrt(2304000.0/sw/sh),Math.min(1,limit/(double)Math.max(sw,sh)));
+         width=Math.max(32,(int)(sw*ratio)/2*2);height=Math.max(32,(int)(sh*ratio)/2*2);
+@@ -245,7 +245,7 @@ final class Media {
+     void capturePipe(boolean gpu,boolean raw,int sw,int sh,boolean jpeg)throws Exception{
+         dxgi=gpu;
+         Rectangle area=f.display==null?new Rectangle(0,0,sw,sh):f.display.area;
+-        String scale=(width==sw&&height==sh?"":"scale="+width+":"+height+":flags=fast_bilinear,")+"format=yuv420p";
++        String scale=(width==sw&&height==sh?"":"scale="+width+":"+height+":flags="+(f.wired?"bicubic,":"fast_bilinear,"))+"format=yuv420p";
+         ArrayList<String> cmd=new ArrayList<>();
+         String path="\\\\.\\pipe\\flowly-"+UUID.randomUUID();
+         if(raw)Collections.addAll(cmd,"-filter_threads","2","-f","rawvideo","-pixel_format","bgra","-video_size",width+"x"+height,
+@@ -254,10 +254,15 @@ final class Media {
+             "ddagrab=output_idx=0:framerate="+target+":draw_mouse=1,hwdownload,format=bgra,"+scale);
+         else Collections.addAll(cmd,"-filter_threads","2","-thread_queue_size","2","-probesize","32","-analyzeduration","0","-f","gdigrab","-framerate",""+target,"-draw_mouse","1",
+             "-offset_x",Integer.toString(area.x),"-offset_y",Integer.toString(area.y),"-video_size",sw+"x"+sh,"-i","desktop","-vf",scale);
+-        if(jpeg)Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","mjpeg","-threads","2","-q:v","6","-pix_fmt","yuvj420p","-flush_packets","1","-f","mjpeg","pipe:1");
++        // VBV is a bit budget, not the transport queue. A tiny VBV starves each
++        // intra frame and blurs the desktop during fast window/viewport changes.
++        String peak=f.wired?(width>1500?(target>60?"64M":"42M"):(target>60?"36M":"24M")):
++            target>60?(width>1500?"18M":"12M"):(width>1500?"11M":"7M");
++        String budget=f.wired?(width>1500?"9M":"5M"):f.extended?"750k":"2M";
++        if(jpeg)Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","mjpeg","-threads","2","-q:v",f.wired?"3":"6","-pix_fmt","yuvj420p","-flush_packets","1","-f","mjpeg","pipe:1");
+         else Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","libx264","-profile:v","baseline",
+-            "-threads","4","-preset","ultrafast","-tune","zerolatency","-crf",target>=45?"25":"23","-maxrate",target>60?(width>1500?"18M":"12M"):(width>1500?"11M":"7M"),"-bufsize",f.wired?(width>1500?"700k":"450k"):f.extended?"750k":"2M",
+-            "-x264-params","aud=1:repeat-headers=1:keyint="+(f.wired?Math.max(6,target/5):Math.max(10,target/2))+":scenecut=0:bframes=0",
++            "-threads","4","-preset","ultrafast","-tune","zerolatency","-crf",f.wired?"17":target>=45?"25":"23","-maxrate",peak,"-bufsize",budget,
++            "-x264-params","aud=1:repeat-headers=1:keyint="+Math.max(10,target/2)+":scenecut=0:bframes=0",
+             "-flush_packets","1","-f","h264","pipe:1");
+         Pipes api=raw?com.sun.jna.Native.load("kernel32",Pipes.class):null;
+         var pipe=raw?api.CreateNamedPipeW(new com.sun.jna.WString(path),0x80002,9,1,width*height*4,0,0,null):null;
+@@ -333,13 +338,15 @@ final class Media {
+         if(f.paused){needKey=true;return;}
+         if(needKey&&!key)return;
+         // Never feed P slices if the decoder has missed their reference frame.
+-        if(!f.link.readyVideo(key?65:24)){needKey=true;return;}
++        if(!f.link.readyVideo(key?95:38)){needKey=true;return;}
+         needKey=false;
+         f.link.frame(a,n,System.nanoTime()/1000,key?1:0);
+         frames++;long now=System.nanoTime();
+         if(now-sample>=1000000000L){
+             long fps=Math.round(frames*1e9/(now-sample));sample=now;frames=0;
+-            f.status((dxgi?"DXGI":"GDI")+"   ·   "+width+" × "+height+"   ·   "+fps+" / "+target+" кадр/с   ·   "+(f.controlApproved?"Управление включено":"Только показ"));
++            DesktopPointer active=f.pointer;
++            String control=f.controlApproved?(active==null?"Управление включено":active.controlStatus()):"Только показ";
++            f.status((dxgi?"DXGI":"GDI")+"   ·   "+width+" × "+height+"   ·   "+fps+" / "+target+" кадр/с   ·   "+control);
+         }
+     }
+ }
+diff --git a/flowly-windows/src/flowly/Release.java b/flowly-windows/src/flowly/Release.java
+index 9c4851f..7556547 100644
+--- a/flowly-windows/src/flowly/Release.java
++++ b/flowly-windows/src/flowly/Release.java
+@@ -14,7 +14,7 @@ final class Release {
+             URL u=new URL(url);String host=u.getHost();
+             if(!u.getProtocol().equals("https")||!(host.equals("github.com")||host.equals("api.github.com")||host.endsWith(".githubusercontent.com")))throw new IOException();
+             HttpURLConnection c=(HttpURLConnection)u.openConnection();
+-            c.setRequestProperty("User-Agent","flowly/2.15.2");c.setInstanceFollowRedirects(false);
++            c.setRequestProperty("User-Agent","flowly/2.15.3");c.setInstanceFollowRedirects(false);
+             c.setUseCaches(false);c.setConnectTimeout(10000);c.setReadTimeout(25000);
+             int code=c.getResponseCode();
+             if(code==200)return c.getInputStream();
+@@ -62,7 +62,7 @@ final class Release {
+         return n;
+     }
+     static Release parse(String json,boolean pc)throws IOException{
+-        long best=number("2.15.2");Release found=null;
++        long best=number("2.15.3");Release found=null;
+         Pattern preview=Pattern.compile("\"(?:draft|prerelease)\"\\s*:\\s*true");
+         Pattern assets=Pattern.compile("\"assets\"\\s*:\\s*\\[");
+         for(String item:objects(json)){
+diff --git a/flowly-windows/src/flowly/Setup.java b/flowly-windows/src/flowly/Setup.java
+index cb1b6a0..9458338 100644
+--- a/flowly-windows/src/flowly/Setup.java
++++ b/flowly-windows/src/flowly/Setup.java
+@@ -9,7 +9,7 @@ import java.util.ArrayList;
+ import static ru.pereliv.flow.App.*;
+ 
+ public final class Setup {
+-    final JFrame window=new JFrame("flowly  ·  2.15.2");
++    final JFrame window=new JFrame("flowly  ·  2.15.3");
+     final JPanel root=new JPanel(new BorderLayout(0,12));
+     final Path dest;
+     final boolean uninstall;
+@@ -27,7 +27,7 @@ public final class Setup {
+         root.removeAll();busy=step==1;
+         MotionPane pane=new MotionPane();pane.setOpaque(false);root.add(pane);
+         JPanel box=card(surface);pane.add(box);
+-        JLabel brand=label("  flowly    /    2.15.2",16,INK);
++        JLabel brand=label("  flowly    /    2.15.3",16,INK);
+         brand.setIcon(bunnyIcon(36));App.add(box,brand,0);
+         JPanel art=card(SOFT);pad(art,0,0);
+         Artwork picture=new Artwork(step==1);
+diff --git a/flowly-windows/src/flowly/Welcome.java b/flowly-windows/src/flowly/Welcome.java
+index 953c20b..5ccf283 100644
+--- a/flowly-windows/src/flowly/Welcome.java
++++ b/flowly-windows/src/flowly/Welcome.java
+@@ -6,7 +6,7 @@ import java.awt.event.*;
+ import static ru.pereliv.flow.App.*;
+ 
+ final class Welcome extends JComponent {
+-    static final String VERSION="2.15.2";
++    static final String VERSION="2.15.3";
+     final App app;
+     final JLabel target;
+     long start;
+diff --git a/flowly-windows/tests/ReleaseCheck.java b/flowly-windows/tests/ReleaseCheck.java
+index 50ecd57..9ae57cb 100644
+--- a/flowly-windows/tests/ReleaseCheck.java
++++ b/flowly-windows/tests/ReleaseCheck.java
+@@ -11,7 +11,7 @@ public class ReleaseCheck {
+         if(Release.parse(item("2.13","-stable.apk",false),false)!=null)throw new AssertionError();
+         if(Release.parse(item("2.16","-unsigned.apk",false),false)!=null)throw new AssertionError();
+         if(Release.parse(item("2.16",".apk",false),false)!=null)throw new AssertionError("Wrong Android package");
+-        if(Release.parse(item("2.15.2","-stable.apk",false),false)!=null)throw new AssertionError("Same version");
++        if(Release.parse(item("2.15.3","-stable.apk",false),false)!=null)throw new AssertionError("Same version");
+         System.out.println("Release selection OK");
+     }
+ }
+diff --git a/flowly-windows/tests/ServerCheck.java b/flowly-windows/tests/ServerCheck.java
+index 52859e0..914d158 100644
+--- a/flowly-windows/tests/ServerCheck.java
++++ b/flowly-windows/tests/ServerCheck.java
+@@ -38,7 +38,7 @@ public class ServerCheck {
+   if(GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices().length!=1)throw new AssertionError("Not primary only");
+   InetAddress local=Net.adapters().stream().map(InterfaceAddress::getAddress).findFirst().orElseThrow();
+   SwingUtilities.invokeAndWait(()->{
+-   App.pref.putBoolean("updates",false);App.pref.putBoolean("motion",true);App.pref.put("vddOutput","obsolete-device");App.pref.put("bunnyTour","2.15.2");App.pref.putBoolean("near",false);
++   App.pref.putBoolean("updates",false);App.pref.putBoolean("motion",true);App.pref.put("vddOutput","obsolete-device");App.pref.put("bunnyTour","2.15.3");App.pref.putBoolean("near",false);
+    App.appearance();app=new App();app.audio.setSelected(false);
+    f=new Flow(app,true,false,null,"","",null,null,null);app.begin(f);
+    new javax.swing.Timer(160,e->{

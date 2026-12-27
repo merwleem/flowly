@@ -97,7 +97,7 @@ final class Session {
     private long ticketExpires;
     synchronized String offerTicket(){
         if(!wired||closed||phase!=Phase.OFFER||active!=this)return "";
-        usbTicket=java.util.UUID.randomUUID().toString();
+        usbTicket=java.util.UUID.randomUUID().toString().replace("-","");
         ticketExpires=SystemClock.elapsedRealtime()+8000;
         return usbTicket;
     }

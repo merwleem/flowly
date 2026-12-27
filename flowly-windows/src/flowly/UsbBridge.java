@@ -42,7 +42,7 @@ final class UsbBridge {
             if(in.readInt()!=0x46555332)throw new IOException();
             String ticket=in.readUTF();
             if(ticket.isEmpty())return "";
-            if(!UUID.fromString(ticket).toString().equals(ticket))throw new IOException();
+            if(!ticket.matches("[0-9a-f]{32}"))throw new IOException();
             return ticket;
         }catch(Exception e){throw new IOException("Откройте «Кабель» в flowly на Android. Можно ввести код вручную.");}
         finally{try{run(exe,selector,"forward","--remove","tcp:"+raw);}catch(IOException ignored){}}

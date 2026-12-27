@@ -10,6 +10,8 @@ final class DesktopPointer {
     private final Rectangle area;
     private final int left=InputEvent.BUTTON1_DOWN_MASK,right=InputEvent.BUTTON3_DOWN_MASK;
     private boolean down,drag,two,moved;
+    private InkPen pen;
+    private boolean penUnavailable;
     private int startX,startY,mode;
     private long started,last;
     private double centerY,span;
@@ -22,9 +24,9 @@ final class DesktopPointer {
             }
             while(!owner.closed&&owner.pointer==this&&owner.controlApproved){
                 try{Thread.sleep(200);}catch(InterruptedException e){break;}
-                synchronized(this){if(down&&System.nanoTime()-last>1300000000L)reset();}
+                synchronized(this){if((down||pen!=null&&pen.contact)&&System.nanoTime()-last>1300000000L)reset();}
             }
-            reset();
+            synchronized(this){reset();if(pen!=null){pen.close();pen=null;}}
         });
     }
     private void move(int x,int y){
@@ -34,6 +36,7 @@ final class DesktopPointer {
     private int x(float n){return area.x+Math.round(n*(area.width-1));}
     private int y(float n){return area.y+Math.round(n*(area.height-1));}
     synchronized void reset(){
+        if(pen!=null&&pen.contact)pen.cancel();
         if(drag)robot.mouseRelease(left);
         down=drag=two=moved=false;mode=0;
     }
@@ -55,6 +58,22 @@ final class DesktopPointer {
             return;
         }
         int px=x(e.xy[0]),py=y(e.xy[1]);
+        if(e.pen()){
+            if(!owner.link.penInput||penUnavailable)return;
+            try{
+                if(e.kind==Touch.PEN_DOWN){
+                    reset();
+                    if(pen==null)pen=new InkPen();
+                }
+                if(pen!=null)pen.sample(e,px,py);
+            }catch(RuntimeException|LinkageError failure){
+                penUnavailable=true;
+                if(pen!=null){pen.close();pen=null;}
+                owner.status("Ввод пером недоступен. Проверьте поддержку Windows Ink.");
+            }
+            return;
+        }
+        if(pen!=null&&pen.contact)return;
         if(e.kind==Touch.START){
             reset();started=now;down=true;startX=px;startY=py;
             move(px,py);return;

@@ -302,15 +302,15 @@ final class Session {
     synchronized void sendTouch(Touch action){
         if(closed||host||phase!=Phase.WATCH||action.grant!=inputGrant||!action.valid())return;
         // Preserve the boundaries between consecutive swipes, even on a slow link.
-        if(action.kind==Touch.MOVE&&touches.size()>=3){
+        if(action.motion()&&touches.size()>=(action.pen()?16:3)){
             Touch previous=null;
             for(Touch t:touches)previous=t;
-            if(previous!=null&&previous.kind==Touch.MOVE)touches.remove(previous);
+            if(previous!=null&&previous.kind==action.kind)touches.remove(previous);
         }
         if(!touches.offer(action)){
-            for(Touch t:touches)if(t.kind==Touch.MOVE&&touches.remove(t))break;
+            for(Touch t:touches)if(t.motion()&&touches.remove(t))break;
             if(!touches.offer(action)){
-                if(action.kind!=Touch.MOVE)fail(DISCONNECTED);
+                if(!action.motion())fail(DISCONNECTED);
                 return;
             }
         }

@@ -2150,9 +2150,10 @@ public final class MainActivity extends Activity implements Session.Ui {
     private void showDesktopGuide(Session s){
         if(!s.desktop()||Session.active!=s||s.closed||watch==null||isFinishing()||isDestroyed()||desktopGuide!=null)return;
         wheelUsed=true;
-        desktopGuide=sheet("Управление компьютером","На ПК выберите «Показ и управление». На планшете нажмите значок касания, чтобы включить мышь.",(dlg,col)->{
+        desktopGuide=sheet("Управление компьютером","На ПК выберите «Показ и управление». На планшете нажмите значок касания, чтобы включить управление.",(dlg,col)->{
             add(col,option(Art.TOUCH,"Клик и двойной клик","Коснитесь один или два раза. Долгое нажатие или касание двумя пальцами — правая кнопка.",true,false,null),16);
             add(col,option(Art.ARROW,"Перетаскивание","Ведите одним пальцем, затем отпустите.",false,false,null),4);
+            if(s.link.penInput)add(col,option(Art.TOUCH,"Перо и нажим","Рисуйте активным стилусом. В графическом редакторе выберите Windows Ink и кисть с чувствительностью к нажиму.",false,false,null),4);
             add(col,option(Art.DOWN,"Прокрутка","Ведите двумя пальцами вверх или вниз.",false,false,null),4);
             add(col,option(Art.EXPAND,"Масштаб","Сведите или разведите два пальца. Работает в программах с поддержкой Ctrl и колеса мыши.",false,true,null),4);
             add(col,text("Стрелка — Esc, домик — показать рабочий стол. Кнопка с ползунками возвращает панель.",14,muted,450),14);
@@ -2400,8 +2401,12 @@ public final class MainActivity extends Activity implements Session.Ui {
             public void run(){
                 if(!held)return;
                 if(session.closed||!driving||display==null||session.inputGrant!=grant||
-                        !hasWindowFocus()||SystemClock.uptimeMillis()-down>30000){
+                        !hasWindowFocus()||(penId<0&&SystemClock.uptimeMillis()-down>30000)){
                     lift();return;
+                }
+                if(penId>=0){
+                    session.sendTouch(new Touch(grant,Touch.PEN_MOVE,penValue,new float[]{lastX,lastY}));
+                    handler.postDelayed(this,350);return;
                 }
                 if(count>0)frame(Touch.MOVE,SystemClock.uptimeMillis());else stream(Touch.MOVE,lastX,lastY,SystemClock.uptimeMillis());
             }
@@ -2409,7 +2414,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         private void lift(){
             if(session.desktop()){
                 if(held)session.sendTouch(new Touch(grant,Touch.CANCEL,0,new float[0]));
-                handler.removeCallbacks(refresh);count=0;held=false;ignored=true;return;
+                handler.removeCallbacks(refresh);count=0;penId=-1;held=false;ignored=true;return;
             }
             if(count>0){frame(Touch.UP,SystemClock.uptimeMillis());count=0;}
             else if(held)stream(Touch.UP,lastX,lastY,SystemClock.uptimeMillis());
@@ -2467,6 +2472,32 @@ public final class MainActivity extends Activity implements Session.Ui {
             if(n>=pts.length)n=pts.length-2;
             pts[n++]=a;pts[n++]=b;
         }
+        private int penId=-1,penValue;
+        private boolean penTool(MotionEvent e,int index){
+            int tool=e.getToolType(index);
+            return session.desktop()&&session.link.penInput&&
+                    (tool==MotionEvent.TOOL_TYPE_STYLUS||tool==MotionEvent.TOOL_TYPE_ERASER);
+        }
+        private void penSample(MotionEvent e,int index,int history,int kind){
+            float x=history<0?e.getX(index):e.getHistoricalX(index,history);
+            float y=history<0?e.getY(index):e.getHistoricalY(index,history);
+            float pressure=history<0?e.getPressure(index):e.getHistoricalPressure(index,history);
+            if(!Float.isFinite(x)||!Float.isFinite(y)||!Float.isFinite(pressure)){lift();return;}
+            lastX=Touch.unit(x,originX,width);lastY=Touch.unit(y,originY,height);
+            int force=kind==Touch.PEN_UP?0:Math.round(1024*Math.max(0f,Math.min(1f,pressure)));
+            penValue=force|(e.getToolType(index)==MotionEvent.TOOL_TYPE_ERASER?Touch.ERASER:0);
+            session.sendTouch(new Touch(grant,kind,penValue,new float[]{lastX,lastY}));
+            held=kind!=Touch.PEN_UP;
+            handler.removeCallbacks(refresh);
+            if(held)handler.postDelayed(refresh,350);
+            else{penId=-1;ignored=true;}
+        }
+        private void beginPen(MotionEvent e,int index){
+            if(held)lift();
+            ignored=false;inside=true;streaming=true;
+            grant=session.inputGrant;penId=e.getPointerId(index);down=e.getEventTime();
+            penSample(e,index,-1,Touch.PEN_DOWN);
+        }
         @Override public boolean onTouch(View v,MotionEvent e){
             int event=e.getActionMasked();
             // The same handler must receive the entire gesture. Let View handle
@@ -2498,6 +2529,7 @@ public final class MainActivity extends Activity implements Session.Ui {
                 startX=e.getX();startY=e.getY();originX=display.getLeft();originY=display.getTop();
                 width=display.getWidth();height=display.getHeight();
                 inside=startX>=originX&&startY>=originY&&startX<originX+width&&startY<originY+height;
+                if(inside&&penTool(e,0)){beginPen(e,0);return true;}
                 grant=session.inputGrant;down=e.getEventTime();n=0;
                 addPoint(startX,startY);
                 streaming=inside&&session.link.liveGestures;
@@ -2514,6 +2546,24 @@ public final class MainActivity extends Activity implements Session.Ui {
                 ignored=true;return true;
             }
             if(!inside){if(event==MotionEvent.ACTION_UP)fullscreen(!full);return true;}
+            if(penId>=0){
+                int index=e.findPointerIndex(penId);
+                if(index<0){lift();return true;}
+                if(event==MotionEvent.ACTION_MOVE){
+                    for(int i=0;i<e.getHistorySize()&&penId>=0;i++)penSample(e,index,i,Touch.PEN_MOVE);
+                    if(penId>=0)penSample(e,index,-1,Touch.PEN_MOVE);
+                }else if(event==MotionEvent.ACTION_UP||(event==MotionEvent.ACTION_POINTER_UP&&e.getActionIndex()==index)){
+                    if((e.getFlags()&MotionEvent.FLAG_CANCELED)!=0)lift();
+                    else penSample(e,index,-1,Touch.PEN_UP);
+                }
+                return true; // ignore fingers and palm contacts during a pen stroke
+            }
+            if(event==MotionEvent.ACTION_POINTER_DOWN&&penTool(e,e.getActionIndex())){
+                int index=e.getActionIndex();
+                float x=e.getX(index),y=e.getY(index);
+                if(x>=originX&&x<originX+width&&y>=originY&&y<originY+height)beginPen(e,index);
+                return true;
+            }
             if(streaming&&session.link.multi){multi(e);return true;}
             double distance=Math.hypot(e.getX()-startX,e.getY()-startY);
             if(distance>d(5))moved=true;

@@ -148,7 +148,8 @@ final class Link implements Closeable {
     private static final String V210="\030\016"+V21;
     private static final String V211="\027\017"+V210;
     private static final String V212="\026\020"+V211;
-    boolean desktopModes,identities,adaptive;
+    private static final String V_PEN="\025\021"+V212;
+    boolean desktopModes,identities,adaptive,penInput;
     synchronized void desktopStart(int w,int h)throws IOException{
         out.writeByte(DESKTOP_START);out.writeInt(w);out.writeInt(h);out.flush();
     }
@@ -205,7 +206,7 @@ final class Link implements Closeable {
     }
     String peerType="";
     String names(String name) throws IOException {
-        byte[] b=(name+V212).getBytes("UTF-8");
+        byte[] b=(name+V_PEN).getBytes("UTF-8");
         out.writeShort(b.length);
         out.write(b);
         out.flush();
@@ -215,6 +216,7 @@ final class Link implements Closeable {
         in.readFully(b);
         String rawName=new String(b,"UTF-8");
         peerType=rawName.startsWith("\u200b")?"pc":rawName.startsWith("\u200c")?"tablet":rawName.startsWith("\u200d")?"phone":"";
+        penInput=rawName.endsWith(V_PEN);
         adaptive=rawName.endsWith(V212);
         identities=rawName.endsWith(V211);
         desktopModes=rawName.endsWith(V210);

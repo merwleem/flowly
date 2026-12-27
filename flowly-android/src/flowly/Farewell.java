@@ -10,7 +10,7 @@ final class Farewell {
     static float arrive(double t){return ease(t,.19,.56);}
     static float slide(double t){return ease(t,1.19,END);}
     static float reveal(double t){return ease(t,1.24,2.01);}
-    static float dim(double t){return (.34f+.44f*ease(t,0,.4f))*(1-reveal(t));}
+    static float dim(double t){return 1-reveal(t);}
     static float zoom(double t){
         return .72f+.28f*arrive(t)+.055f*(ease(t,.29,.51)-ease(t,.51,.73));
     }

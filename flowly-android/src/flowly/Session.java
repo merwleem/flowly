@@ -386,7 +386,10 @@ final class Session {
             expiry=SystemClock.elapsedRealtime()+VALID;
             post(()->{change(Phase.OFFER);main.postDelayed(expiryCheck,VALID);});
             if(trusted.isEmpty()&&pin.length()==32&&ui instanceof MainActivity){
-                Near near=((MainActivity)ui).near;if(near!=null)near.send(manual,pin);
+                Near near=((MainActivity)ui).near;
+                if(near==null){fail("Откройте flowly и повторите приглашение.");return;}
+                near.offer(manual,pin,()->!closed&&active==this&&phase!=Phase.ASK&&!authenticated,
+                    ()->fail("Приглашение не доставлено. Откройте flowly на втором устройстве и повторите попытку."));
             }
             if(reverse)Lan.work("ready",()->Trusted.ready(this));
             else if(!trusted.isEmpty())Lan.work("invite",()->Trusted.invite(this));
@@ -525,7 +528,7 @@ final class Session {
                 if(wired){fail("Проверьте код, кабель и разрешение отладки по USB.");return;}
                 if(reverse){fail("Не удалось подключиться к выбранному устройству.");return;}
                 if(nearby()){
-                    fail("Устройство не ответило на приглашение. Обновите оба устройства до 2.6, откройте «flowly» и повторите запрос.");return;
+                    fail("Устройство не ответило на приглашение. Откройте flowly на обоих устройствах и повторите запрос.");return;
                 }
                 fail(badCode?"Код не подошёл или устарел. Проверьте шесть цифр на другом экране.":"Не удалось подключиться. Проверьте сеть и IP-адрес. Убедитесь, что на другом устройстве открыт код.");
                 return;

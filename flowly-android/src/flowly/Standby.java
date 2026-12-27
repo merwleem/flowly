@@ -68,23 +68,46 @@ public final class Standby extends Service {
             android.widget.Toast.makeText(this,"Не удалось включить ожидание",android.widget.Toast.LENGTH_LONG).show();stopSelf();
         });}
     }
+    // Discovery is already active while the app is visible. A foreground-service
+    // notification may be unavailable, but the same signed challenge still works.
+    static void receiveForeground(MainActivity ui,DatagramPacket packet){
+        if(packet.getLength()!=60||!Lan.local(packet.getAddress()))return;
+        try{
+            byte[] data=Arrays.copyOf(packet.getData(),60);
+            String key=Trusted.verify(ui,data);
+            if(key==null)return;
+            String address=packet.getAddress().getHostAddress();
+            int port=packet.getPort();
+            Session.main.post(()->{
+                if(Session.ui!=ui||!ui.readyToWatch()||!ui.availableForInvite()||ui.near==null||
+                    !Trusted.store(ui).getBoolean("listen",true))return;
+                accept(ui,running,key,Arrays.copyOf(data,28),address,port);
+            });
+        }catch(Exception invalid){/* Ignore invalid discovery packets. */}
+    }
     private void accept(String key,byte[] challenge,String ip,int port){
-        if(stopped||running!=this||Trusted.name(this,key).isEmpty())return;
+        if(stopped||running!=this)return;
+        accept(this,this,key,challenge,ip,port);
+    }
+    private static void accept(Context context,Standby service,String key,byte[] challenge,String ip,int port){
+        if(Trusted.name(context,key).isEmpty())return;
+        if(Session.ui instanceof MainActivity&&!((MainActivity)Session.ui).availableForInvite())return;
+        long at=ByteBuffer.wrap(challenge).getLong(4);
+        if(at<=Trusted.store(context).getLong("last."+key,0))return;
         if(Session.active!=null){
             if(!Session.active.closed)return;
             Session.active.dismiss();
         }
-        if(Session.ui instanceof MainActivity&&!((MainActivity)Session.ui).availableForInvite())return;
-        long at=ByteBuffer.wrap(challenge).getLong(4);
-        if(at<=Trusted.store(this).getLong("last."+key,0))return;
-        Trusted.store(this).edit().putLong("last."+key,at).apply();
+        Trusted.store(context).edit().putLong("last."+key,at).apply();
         boolean request=ByteBuffer.wrap(challenge).getInt()==Trusted.REQUEST;
-        Session s=new Session(this,request,"",ip,History.prefs(this).getInt("quality",1));
+        Session s=new Session(context,request,"",ip,History.prefs(context).getInt("quality",1));
         s.reverse=request;s.replyPort=port;
-        s.trusted=key;s.nonce=challenge;s.peer=Trusted.name(this,key);
-        s.monitor=!request&&Trusted.monitor(this,key)&&(!visible()||
+        s.trusted=key;s.nonce=challenge;s.peer=Trusted.name(context,key);
+        s.monitor=service!=null&&!request&&Trusted.monitor(context,key)&&(!visible()||
             (Session.ui instanceof MainActivity&&((MainActivity)Session.ui).expecting(key)));
-        pending=s;s.start();
+        if(service!=null)service.pending=s;
+        s.start();
+        if(!request&&!s.monitor&&visible())ViewerService.keep(s);
     }
     static void announce(Session s){
         Standby service=running;

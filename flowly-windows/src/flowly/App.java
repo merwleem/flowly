@@ -102,11 +102,12 @@ public final class App extends JFrame {
             start=System.nanoTime();p=0;direction=dir;timer.start();
         }
         java.awt.image.BufferedImage frost;
+        java.awt.image.BufferedImage outgoing;
         long transitionStart;
         boolean opening;
         Expressive.Mascot landing;
         void clearTransition(){
-            fade.stop();frost=null;
+            fade.stop();frost=null;outgoing=null;
             if(landing!=null){
                 landing.inFlight=false;landing.repaint();landing=null;
             }
@@ -114,33 +115,56 @@ public final class App extends JFrame {
         final Pulse fade=new Pulse(()->{
             double duration=landing==null?.46:Farewell.END;
             if(!isShowing()||(System.nanoTime()-transitionStart)*1e-9>=duration)clearTransition();
-            repaint();return frost!=null;
+            else if(landing!=null&&System.nanoTime()>=transitionStart){
+                outgoing=null;frost=null;
+            }
+            repaint();return frost!=null||landing!=null;
         });
-        // Only sample the connection panel or home page, never the remote desktop.
-        void transition(boolean connect,Expressive.Mascot target){
+        java.awt.image.BufferedImage snapshot(int max){
+            double scale=Math.min(1,max/(double)Math.max(getWidth(),getHeight()));
+            int w=Math.max(1,(int)Math.round(getWidth()*scale)),h=Math.max(1,(int)Math.round(getHeight()*scale));
+            var image=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            Graphics2D g=image.createGraphics();
+            g.setColor(BG);g.fillRect(0,0,w,h);
+            g.scale(w/(double)getWidth(),h/(double)getHeight());super.paintChildren(g);g.dispose();
+            return image;
+        }
+        void transition(boolean connect,Expressive.Mascot target,java.awt.image.BufferedImage last){
             clearTransition();timer.stop();p=1;previous=null;
             if(!pref.getBoolean("motion",true)||!isShowing()||getWidth()<2||getHeight()<2)return;
             if(!connect&&target!=null&&target.isShowing()){
                 landing=target;target.inFlight=true;
             }
-            int w=Math.max(8,Math.min(220,getWidth()/6)),h=Math.max(8,Math.min(180,getHeight()/6));
-            var sample=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
-            Graphics2D g=sample.createGraphics();
-            g.setColor(BG);g.fillRect(0,0,w,h);
-            g.scale(w/(double)getWidth(),h/(double)getHeight());super.paintChildren(g);g.dispose();
-            float[] kernel={1/16f,4/16f,6/16f,4/16f,1/16f};
-            for(int i=0;i<2;i++){
-                var k=new java.awt.image.Kernel(i==0?5:1,i==0?1:5,kernel);
-                sample=new java.awt.image.ConvolveOp(k,java.awt.image.ConvolveOp.EDGE_NO_OP,null).filter(sample,null);
-            }
-            opening=connect;frost=sample;transitionStart=System.nanoTime();
+            outgoing=landing==null?null:last;
+            var sample=outgoing!=null?outgoing:snapshot(600);
+            int w=sample.getWidth(),h=sample.getHeight();
+            double ratio=Math.min(1,600./Math.max(w,h));
+            w=Math.max(1,(int)(w*ratio));h=Math.max(1,(int)(h*ratio));
+            frost=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            Graphics2D brush=frost.createGraphics();
+            brush.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            brush.drawImage(sample,0,0,w,h,null);brush.dispose();
+            SoftFocus.blur(((java.awt.image.DataBufferInt)frost.getRaster().getDataBuffer()).getData(),w,h,Math.max(3,Math.max(w,h)/42));
+            opening=connect;transitionStart=System.nanoTime()+(outgoing!=null?510000000L:0L);
             if(landing!=null)landing.start=transitionStart;
             fade.start();
         }
         protected void paintChildren(Graphics graphics){
-            if(frost==null){paintPage(graphics);return;}
+            if(frost==null&&landing==null){paintPage(graphics);return;}
             super.paintChildren(graphics);
             if(landing!=null){
+                double t=(System.nanoTime()-transitionStart)*1e-9;
+                if(outgoing!=null&&t<0){
+                    Graphics2D g=(Graphics2D)graphics.create();
+                    g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    g.drawImage(outgoing,0,0,getWidth(),getHeight(),null);
+                    g.setComposite(AlphaComposite.SrcOver.derive(Farewell.ease(t,-.51,-.12)));
+                    g.drawImage(frost,0,0,getWidth(),getHeight(),null);
+                    g.setComposite(AlphaComposite.SrcOver.derive(Farewell.ease(t,-.49,0)));
+                    g.setColor(new Color(0x060d1f));g.fillRect(0,0,getWidth(),getHeight());g.dispose();
+                    return;
+                }
+                outgoing=null;
                 if(landing.isShowing()){
                     Point end=SwingUtilities.convertPoint(landing,0,0,this);
                     paintFarewell(graphics,getWidth(),getHeight(),frost,end,landing.getWidth(),
@@ -162,9 +186,7 @@ public final class App extends JFrame {
             Graphics2D g=(Graphics2D)graphics.create();
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             float reveal=Farewell.reveal(t),slide=Farewell.slide(t);
-            int zoom=(int)(w*.035*(1-reveal));
-            g.setComposite(AlphaComposite.SrcOver.derive(1-reveal));
-            g.drawImage(sample,-zoom,-zoom,w+zoom*2,h+zoom*2,null);
+
             g.setComposite(AlphaComposite.SrcOver.derive(Farewell.dim(t)));
             g.setColor(new Color(0x060d1f));g.fillRect(0,0,w,h);
             double size=Math.min(242,Math.min(w,h)*.54)*Farewell.zoom(t)*(1-slide)+slide*d;
@@ -545,7 +567,7 @@ public final class App extends JFrame {
     Flow recorded;
     void active(Flow f){
         if(recorded!=f){
-            if(!f.files)((MotionPane)body).transition(true,null);
+            if(!f.files)((MotionPane)body).transition(true,null,null);
             recorded=f;
             if(pref.getBoolean("history",true)){
                 String when=java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy   HH:mm"));
@@ -611,12 +633,14 @@ public final class App extends JFrame {
         boolean leaving=recorded!=null&&!recorded.files;
         reaction="Файл передан".equals(msg)?1:
             (leaving||msg.contains("отмен")||msg.equals("Отключено"))?2:4;
+        var last=leaving&&body.isShowing()&&pref.getBoolean("motion",true)&&
+            (getExtendedState()&ICONIFIED)==0?((MotionPane)body).snapshot(1440):null;
         boolean fromFiles=job!=null&&job.files;
-        canvas.release();canvas.frame=null;recorded=null;job=null;status.setText(msg);home(tab,fromFiles);
+        canvas.release();canvas.clearFrame();recorded=null;job=null;status.setText(msg);home(tab,fromFiles);
         if(pendingUpdate!=null)SwingUtilities.invokeLater(this::offerUpdate);
         if(leaving){
             root.validate();
-            ((MotionPane)body).transition(false,resultMark);
+            ((MotionPane)body).transition(false,resultMark,last);
         }
     }
     void remember(){
@@ -649,18 +673,24 @@ public final class App extends JFrame {
             return null;
         });
     }
+    Device route(Device saved){
+        if(near!=null)for(Near.Peer p:near.peers.values())
+            if(Near.pointsTo(p.beacon,saved.id()))return saved.at(p.ip);
+        return saved;
+    }
     void devices(){
         JPanel page=card(surface);
         if(near!=null)nearby(page,138);add(page,label("Доверенные устройства",26,INK),15);
         add(page,label("При первом подключении нажмите «Доверять» на ПК и телефоне.",15,FAINT),7);
         add(page,button(listening?"Прекратить ожидание":"Ждать приглашения",listening?LIME:SOFT,INK,this::standby),16);
         add(page,label("Ожидание работает, пока приложение открыто. Для показа ПК потребуется ваше согласие.",14,FAINT),8);
-        for(Device d:Net.devices()){
+        for(Device entry:Net.devices()){
+            Device d=route(entry);
             JPanel savedDevice=card(SOFT);
             add(savedDevice,deviceLabel(d.name()+(d.id().isEmpty()?"  ·  Старая привязка":""),d.kind().isEmpty()?pref.get("kind."+d.name(),Near.guess(d.name())):d.kind()),0);
             JPanel buttons=row();
-            buttons.add(button("Показать мой экран",PURPLE,onPrimary,()->begin(new Flow(this,true,false,null,"","",d,null,null))));
-            buttons.add(button("Запросить экран",SOFT,INK,()->begin(new Flow(this,false,false,null,"","",d,null,null))));
+            buttons.add(button("Показать мой экран",PURPLE,onPrimary,()->begin(new Flow(this,true,false,null,"","",route(d),null,null))));
+            buttons.add(button("Запросить экран",SOFT,INK,()->begin(new Flow(this,false,false,null,"","",route(d),null,null))));
             buttons.add(button("Забыть",RED,INK,()->{
                 try{synchronized(Net.class){Files.deleteIfExists(d.file());}
                     if(Net.devices().isEmpty()){listening=false;close(listener);}home(2);}catch(Exception e){status.setText("Ошибка удаления");}
@@ -844,7 +874,7 @@ public final class App extends JFrame {
             if(JOptionPane.showOptionDialog(this,new GlidePane(log),"История трансляций",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Закрыть","Очистить"},null)==1)pref.remove("recent");
         }),8);
         add(first,a,12);b=card(SOFT);
-        add(b,label("Обновления · 2.16.2",21,INK),0);
+        add(b,label("Обновления · 2.16.3",21,INK),0);
         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
         add(b,label("О программе",20,INK),18);
@@ -863,18 +893,18 @@ public final class App extends JFrame {
                 DatagramSocket active=listener;
                 if(active!=null&&!active.isClosed())trustedRequest(active,packet);
             }
-            public void invite(Near.Peer p,String key){SwingUtilities.invokeLater(()->{
-                if(near==null||job!=null||asking||(medium==2&&tab==0))return;
+            public void invite(Near.Peer p,String key,Runnable shown){SwingUtilities.invokeLater(()->{
+                if(near==null||near.events!=this||job!=null||asking||(medium==2&&tab==0))return;
                 if((getExtendedState()&ICONIFIED)!=0)setExtendedState(getExtendedState()&~ICONIFIED);
                 setVisible(true);toFront();
                 asking=true;boolean host=key.equals("R");
                 boolean ok;
-                try{ok=invitation(p,host);}finally{asking=false;}
+                try{ok=invitation(p,host,shown);}finally{asking=false;}
                 if(ok)direct(p,host,key);
             });}
         });
     }
-    boolean invitation(Near.Peer peer,boolean host){
+    boolean invitation(Near.Peer peer,boolean host,Runnable shown){
         JDialog dialog=new JDialog(this,"flowly",true);
         dialog.setUndecorated(true);dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         JPanel box=card(surface);dialog.setContentPane(box);
@@ -893,6 +923,9 @@ public final class App extends JFrame {
         try{dialog.setShape(new RoundRectangle2D.Double(0,0,dialog.getWidth(),dialog.getHeight(),48,48));}catch(UnsupportedOperationException ignored){}
         dialog.setAlwaysOnTop(true);
         javax.swing.Timer expiry=new javax.swing.Timer(30000,e->dialog.dispose());expiry.setRepeats(false);expiry.start();
+        dialog.addWindowListener(new WindowAdapter(){
+            @Override public void windowOpened(WindowEvent e){shown.run();}
+        });
         try{dialog.setVisible(true);}finally{expiry.stop();}
         return ok[0];
     }

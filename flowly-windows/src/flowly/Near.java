@@ -9,9 +9,14 @@ final class Near implements AutoCloseable {
     static final class Peer {
         final String ip,name,kind,beacon;
         long seen;
+        boolean receipts;
         Peer(String i,String n,String k,String b){beacon=b;ip=i;name=n;kind=k;seen=System.nanoTime();}
     }
-    interface Events {void changed();void invite(Peer p,String token);default void trusted(DatagramPacket d){}}
+    interface Events {
+        void changed();
+        void invite(Peer p,String token,Runnable shown);
+        default void trusted(DatagramPacket d){}
+    }
     final Map<String,Peer> peers=new ConcurrentHashMap<>();
     final String id,kind,name;
     final Events events;
@@ -33,20 +38,31 @@ final class Near implements AutoCloseable {
     public void close(){stopped=true;DatagramSocket s=socket;if(s!=null)s.close();}
     final Map<String,String> waiting=new ConcurrentHashMap<>();
     void request(String ip,Runnable timeout){
-        String id=token();
-        if(waiting.putIfAbsent(ip,id)!=null)return;
+        deliver(ip,"R",()->true,timeout);
+    }
+    void offer(String ip,String key,java.util.function.BooleanSupplier active,Runnable timeout){
+        deliver(ip,key,active,timeout);
+    }
+    // A receipt confirms that the UI displayed the dialog, never consent to connect.
+    private void deliver(String ip,String action,java.util.function.BooleanSupplier active,Runnable timeout){
+        Peer peer=peers.get(ip);
+        boolean modern=peer!=null&&peer.receipts;
+        String ticket=token(),payload=modern?action+":"+ticket:action;
+        boolean request=action.equals("R");
+        String slot=(request?"R:":"O:")+ip;
+        waiting.put(slot,ticket);
         run(()->{
             try{
-                for(int i=0;i<10&&!stopped&&id.equals(waiting.get(ip));i++){
-                    try{emit(InetAddress.getByName(ip),"R");}catch(Exception ignored){}
-                    Thread.sleep(500);
+                for(int i=0;i<12&&!stopped&&active.getAsBoolean()&&ticket.equals(waiting.get(slot));i++){
+                    try{emit(InetAddress.getByName(ip),payload);}catch(Exception ignored){}
+                    Thread.sleep(450);
                 }
-            }catch(InterruptedException ignored){}
-            if(waiting.remove(ip,id)&&!stopped)timeout.run();
+            }catch(InterruptedException ignored){Thread.currentThread().interrupt();}
+            if(waiting.remove(slot,ticket)&&!stopped&&active.getAsBoolean()&&(modern||request))timeout.run();
         });
     }
-    void send(String ip,String data){
-        run(()->{for(int i=0;i<3&&!stopped;i++)try{emit(InetAddress.getByName(ip),data);Thread.sleep(260);}catch(Exception ignored){}});
+    void receipt(InetAddress dst,String reply){
+        run(()->{try{if(!stopped)emit(dst,reply);}catch(Exception ignored){}});
     }
     void emit(InetAddress dst,String action)throws Exception{
         byte[] b=("PL22|"+hint(id,day())+"|"+kind+"|"+name+"|"+action).getBytes(StandardCharsets.UTF_8);
@@ -57,11 +73,12 @@ final class Near implements AutoCloseable {
         for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces()))
             if(n.isUp()&&!n.isLoopback())for(InterfaceAddress a:n.getInterfaceAddresses())
                 if(a.getBroadcast()!=null&&a.getAddress().isSiteLocalAddress())dst.add(a.getBroadcast());
-        for(InetAddress a:dst)try{emit(a,"H");}catch(Exception ignored){}
+        for(InetAddress a:dst)try{emit(a,"H3");}catch(Exception ignored){}
     }
     void listen(){
-        long next=0;Map<String,Long> recent=new HashMap<>();
-        try(DatagramSocket s=new DatagramSocket(PORT)){
+        long next=0;
+        Map<String,Long> recent=new ConcurrentHashMap<>();
+        while(!stopped)try(DatagramSocket s=new DatagramSocket(PORT)){
             socket=s;s.setBroadcast(true);s.setSoTimeout(750);
             byte[] buf=new byte[384];
             while(!stopped){
@@ -83,21 +100,39 @@ final class Near implements AutoCloseable {
                 if(x.length!=5||!x[0].equals("PL22")||pointsTo(x[1],id)||!x[1].matches("[a-f0-9]{32}")||!x[2].matches("pc|phone|tablet")||x[3].isEmpty()||x[3].length()>64||x[3].matches(".*[\\p{C}<>].*"))continue;
                 String ip=a.getHostAddress();
                 Peer old=peers.get(ip),p=new Peer(ip,x[3],x[2],x[1]);if(old==null&&peers.size()>=32)continue;
+                p.receipts=x[4].equals("H3")||(old!=null&&old.receipts&&p.beacon.equals(old.beacon)&&!x[4].equals("H"));
                 peers.put(ip,p);
                 if(old==null||!p.beacon.equals(old.beacon)||!p.name.equals(old.name)||!p.kind.equals(old.kind)){
-                    events.changed();try{emit(a,"H");}catch(Exception ignored){}
+                    events.changed();try{emit(a,"H3");}catch(Exception ignored){}
                 }
-                if(x[4].equals("A")||x[4].matches("[a-f0-9]{32}"))waiting.remove(ip);
-                if(x[4].equals("R"))try{emit(a,"A");}catch(Exception ignored){}
-                if(x[4].matches("R|[a-f0-9]{32}")){
-                    String k=ip+"|"+(x[4].equals("R")?"request":"offer");
-                    long received=System.nanoTime();
-                    recent.values().removeIf(t->received-t>5500000000L);
-                    if(recent.containsKey(k)||recent.size()>=64)continue;
-                    recent.put(k,received);events.invite(p,x[4]);
+                String act=x[4];
+                if(act.equals("A")){waiting.remove("R:"+ip);continue;}
+                if(act.matches("A:[a-f0-9]{32}")){
+                    waiting.remove("R:"+ip,act.substring(2));
+                    waiting.remove("O:"+ip,act.substring(2));
+                    continue;
                 }
+                if(!act.matches("(?:R|[a-f0-9]{32})(?::[a-f0-9]{32})?"))continue;
+                int sep=act.indexOf(':');
+                String key=sep<0?act:act.substring(0,sep);
+                if(!key.equals("R"))waiting.remove("R:"+ip);
+                String ack=sep<0?"A":"A"+act.substring(sep);
+                String k=ip+"|"+act;
+                long nowNs=System.nanoTime();
+                recent.values().removeIf(t->nowNs-t>6500000000L);
+                if(recent.containsKey(k)){
+                    try{emit(a,ack);}catch(Exception ignored){}
+                    continue;
+                }
+                if(recent.size()>=64)continue;
+                events.invite(p,key,()->{
+                    recent.put(k,System.nanoTime());
+                    receipt(a,ack);
+                });
             }
-        }catch(Exception ignored){}finally{socket=null;}
+        }catch(Exception failure){
+            if(!stopped)try{Thread.sleep(750);}catch(InterruptedException interrupted){return;}
+        }finally{socket=null;}
     }
     static String guess(String n){String s=n.toLowerCase(Locale.ROOT);return s.matches(".*(pad|tab|планшет).*")?"tablet":s.matches(".*(desktop|laptop|windows|компьютер|ноутбук|пк).*")?"pc":"phone";}
 }

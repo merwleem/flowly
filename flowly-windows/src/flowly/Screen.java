@@ -44,6 +44,7 @@ final class Screen extends JPanel {
         Flow f=app.job;if(!held||f==null||f.grant==0){release();return;}
         long now=System.currentTimeMillis();f.touch(Touch.MOVE,(int)Math.min(24,Math.max(1,now-last)),x,y);last=now;
     }
+    void clearFrame(){frame=null;lastPainted=null;}
     void release(){
         if(held&&app.job!=null)app.job.touch(Touch.UP,8,x,y);
         held=false;refresh.stop();

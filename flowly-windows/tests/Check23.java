@@ -12,7 +12,7 @@ public class Check23 {
         CountDownLatch invite=new CountDownLatch(1);
         try(Near n=new Near(Near.token(),"WinTest","pc",new Near.Events(){
             public void changed(){}
-            public void invite(Near.Peer p,String key){if(key.equals("R")&&p.name.equals("TestTablet"))invite.countDown();}
+            public void invite(Near.Peer p,String key,Runnable shown){shown.run();if(key.equals("R")&&p.name.equals("TestTablet"))invite.countDown();}
         })){
             for(int i=0;i<50&&n.socket==null;i++)Thread.sleep(50);
             if(n.socket==null)throw new AssertionError("UDP bind failed");

@@ -95,7 +95,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     private String monitorKey="";
     boolean expecting(String key){return page==MONITOR&&monitorKey.equals(key);}
     private boolean resumed;
-    boolean availableForInvite(){return drop==null&&!isFinishing();}
+    boolean availableForInvite(){return drop==null&&!isFinishing()&&!isDestroyed()&&fading==null;}
     boolean readyToWatch(){return resumed&&hasWindowFocus()&&getSystemService(PowerManager.class).isInteractive()&&!getSystemService(KeyguardManager.class).isKeyguardLocked();}
     void standbyChanged(){if(Session.active==null&&(page==DEVICES||page==HOME||page==MONITOR))redraw();}
     private void unlockViewer(){
@@ -198,12 +198,13 @@ public final class MainActivity extends Activity implements Session.Ui {
     @Override public void onBackPressed(){back();}
     @Override public void onStop(){
         super.onStop();stopDiscovery();
+        if(fading!=null){faded=fading;fading=null;redraw();}
         if(playback!=null)playback.dismiss();
         driving=false;
         if(watch!=null&&Session.active!=null&&Session.active.phase==WATCH)controlBar(Session.active);
     }
     @Override public void onDestroy(){
-        stopCable();if(tour!=null)tour.dismiss();stopDrop();handler.removeCallbacksAndMessages(null);
+        faded=fading=null;stopCable();if(tour!=null)tour.dismiss();stopDrop();handler.removeCallbacksAndMessages(null);
         if(Session.ui==this){
             Session.ui=null;
             Session s=Session.active;
@@ -1282,7 +1283,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(!saved.isEmpty()&&medium!=2){trustedAction(saved,action==SHOW_SCREEN);return;}
         if(action==SHOW_SCREEN){connectNear(p,true,"");return;}
         if(near==null)return;
-        near.request(p.ip,()->handler.post(()->{if(resumed&&Session.active==null)toast("Нет ответа. Попробуйте подключение по коду.");}));
+        near.request(p.ip,()->handler.post(()->{if(resumed&&Session.active==null)toast("Нет ответа. Откройте flowly на втором устройстве или подключитесь по коду.");}));
         toast("Запрос отправлен");
     }
     private void go(int where){
@@ -1578,11 +1579,14 @@ public final class MainActivity extends Activity implements Session.Ui {
         }catch(Exception ignored){}
         near=new Near(Trusted.id(this),Session.device(this),getResources().getConfiguration().smallestScreenWidthDp>=600?"tablet":"phone",new Near.Events(){
             public void changed(){handler.post(()->renderNear());}
-            public void invite(Near.Peer p,String key){handler.post(()->{
-                if(!resumed||near==null||askingNear||Session.active!=null||(page!=HOME&&page!=DEVICES))return;
+            public void trusted(java.net.DatagramPacket packet){
+                Standby.receiveForeground(MainActivity.this,packet);
+            }
+            public void invite(Near.Peer p,String key,Runnable shown){handler.post(()->{
+                if(!resumed||near==null||near.events!=this||askingNear||!availableForInvite())return;
+                if(Session.active!=null&&!Session.active.closed)return;
                 if(medium==2)return;
                 boolean host=key.equals("R");
-                if(!host&&action==SECOND&&!"pc".equals(p.kind))return;
                 askingNear=true;
                 Dialog request=sheet(host?"Запрос экрана":"Приглашение к просмотру","",(dialog,col)->{
                     add(col,option(deviceIcon(p.kind),p.name,p.ip,true,true,null),16);
@@ -1594,13 +1598,20 @@ public final class MainActivity extends Activity implements Session.Ui {
                     add(col,button("Отклонить",Art.CLOSE,soft,ink,dialog::dismiss),8);
                 });
                 request.setOnDismissListener(dialog->askingNear=false);
+                if(request.isShowing())shown.run();
             });}
         });
     }
     void connectNear(Near.Peer p,boolean host,String key){
-        if(Session.active!=null||near==null)return;
+        if(near==null||medium==2||!availableForInvite())return;
+        if(Session.active!=null){
+            if(!Session.active.closed)return;
+            Session.active.dismiss();
+        }
         page=HOME;if(!host)notifyViewer();
-        Session s=session(host,host?Near.token():key,p.ip);s.start();
+        Session s=session(host,host?Near.token():key,p.ip);
+        if(!host&&!"pc".equals(p.kind))s.requested=REQUEST_SCREEN;
+        s.start();
         if(!host)ViewerService.keep(s);
     }
     void nearPanel(LinearLayout col){
@@ -1808,7 +1819,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.16.2",14,muted,450),24);
+        add(right,center("flowly  ·  2.16.3",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1856,7 +1867,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
     }
     private void about(){
-        sheet("О программе","flowly 2.16.2  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.16.3  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -2267,6 +2278,19 @@ public final class MainActivity extends Activity implements Session.Ui {
             s.dismiss();go(DEVICES);
         }),wide&&!normal?0:24);
         else add(right,button(s.host?"Создать новый код":"Ввести код ещё раз",Art.REFRESH,primary,onPrimary,s.host?this::send:this::entry),wide&&!normal?0:24);
+        if(!normal&&!s.trusted.isEmpty()&&near!=null){
+            for(Near.Peer peer:near.peers.values())if(s.trusted.equals(Trusted.nearby(this,peer))){
+                add(right,button("Спросить с подтверждением",Art.WIFI,tonal,onTonal,()->{
+                    s.dismiss();page=HOME;redraw();
+                    if(s.host)connectNear(peer,true,"");
+                    else if(near!=null){
+                        near.request(peer.ip,()->handler.post(()->toast("Нет ответа. Откройте flowly на обоих устройствах.")));
+                        toast("Запрос отправлен");
+                    }
+                }),8);
+                break;
+            }
+        }
         if(normal)add(right,button("История трансляций",Art.HISTORY,tonal,onTonal,this::openHistory),9);
         add(right,button("На главную",Art.BACK,soft,ink,this::home),9);
     }
@@ -2991,30 +3015,103 @@ public final class MainActivity extends Activity implements Session.Ui {
             positionTools(s,gap,align);
         }
     }
-    // Keep only a tiny, blurred sample of flowly's UI, never the video surface.
+    private static Bitmap soften(Bitmap input){
+        float ratio=Math.min(1,540f/Math.max(input.getWidth(),input.getHeight()));
+        int w=Math.max(1,Math.round(input.getWidth()*ratio)),h=Math.max(1,Math.round(input.getHeight()*ratio));
+        Bitmap b=Bitmap.createScaledBitmap(input,w,h,true);
+        int[] pixels=new int[w*h];
+        b.getPixels(pixels,0,w,0,0,w,h);
+        SoftFocus.blur(pixels,w,h,Math.max(3,Math.max(w,h)/42));
+        return Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888);
+    }
     private Bitmap frostSample(){
         if(root.getWidth()<8||root.getHeight()<8||display!=null)return null;
-        int w=Math.max(8,Math.min(240,root.getWidth()/6));
-        int h=Math.max(8,Math.min(240,root.getHeight()/6));
-        Bitmap sample=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-        Canvas out=new Canvas(sample);
-        out.drawColor(bg);
-        out.scale(w/(float)root.getWidth(),h/(float)root.getHeight());
+        float scale=Math.min(1,540f/Math.max(root.getWidth(),root.getHeight()));
+        Bitmap sample=Bitmap.createBitmap(Math.max(1,Math.round(root.getWidth()*scale)),
+            Math.max(1,Math.round(root.getHeight()*scale)),Bitmap.Config.ARGB_8888);
+        Canvas out=new Canvas(sample);out.drawColor(bg);out.scale(scale,scale);
         try{root.draw(out);}catch(RuntimeException unsupported){return null;}
-        return Bitmap.createScaledBitmap(sample,Math.max(4,w/3),Math.max(4,h/3),true);
+        return soften(sample);
     }
-    // Only the result screen is sampled. Never take a snapshot of the video surface.
+    // Hold only the visible video layer during the fade. No file or background capture.
+    private Session fading, faded;
+    private void fadePicture(Session s){
+        fading=s;
+        stopViewerInput();
+        FrameLayout stage=watch;
+        float x=display.getX(),y=display.getY();
+        int w=display.getWidth(),h=display.getHeight();
+        FrameLayout cover=new FrameLayout(this);
+        cover.setClickable(true);
+        cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        stage.addView(cover,new FrameLayout.LayoutParams(MATCH,MATCH));
+        class Exit {
+            boolean started;
+            void begin(Bitmap frame){
+                if(started||fading!=s||watch!=stage||Session.active!=s||isDestroyed())return;
+                started=true;
+                ImageView freeze=new ImageView(MainActivity.this);
+                freeze.setScaleType(ImageView.ScaleType.FIT_XY);
+                freeze.setImageBitmap(frame);
+                freeze.setTranslationX(x);freeze.setTranslationY(y);
+                cover.addView(freeze,new FrameLayout.LayoutParams(w,h,Gravity.TOP|Gravity.LEFT));
+                boolean gpu=Build.VERSION.SDK_INT>=31&&stage.isHardwareAccelerated();
+                ImageView soft=new ImageView(MainActivity.this);
+                if(frame!=null&&!gpu){
+                    soft.setScaleType(ImageView.ScaleType.FIT_XY);soft.setAlpha(0);
+                    soft.setTranslationX(x);soft.setTranslationY(y);
+                    cover.addView(soft,new FrameLayout.LayoutParams(w,h,Gravity.TOP|Gravity.LEFT));
+                    Lan.work("blur",()->{
+                        Bitmap b=soften(frame);
+                        handler.post(()->{if(fading==s&&soft.isAttachedToWindow())soft.setImageBitmap(b);});
+                    });
+                }
+                View shadow=new View(MainActivity.this);
+                shadow.setBackgroundColor(0xff060d1f);shadow.setAlpha(0);
+                cover.addView(shadow,new FrameLayout.LayoutParams(MATCH,MATCH));
+                android.animation.ValueAnimator anim=android.animation.ValueAnimator.ofFloat(0,1);
+                anim.setDuration(510);anim.setInterpolator(new LinearInterpolator());
+                anim.addUpdateListener(a->{
+                    if(fading!=s||watch!=stage||!resumed){a.cancel();return;}
+                    float u=(float)a.getAnimatedValue();
+                    float blur=Farewell.ease(u,0,.78);
+                    if(frame!=null&&gpu){
+                        float radius=Math.max(.1f,Math.min(96,d(26))*blur);
+                        freeze.setRenderEffect(RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP));
+                    }else soft.setAlpha(blur);
+                    shadow.setAlpha(Farewell.ease(u,.04,1));
+                });
+                anim.addListener(new android.animation.AnimatorListenerAdapter(){
+                    @Override public void onAnimationEnd(android.animation.Animator a){
+                        freeze.setImageDrawable(null);soft.setImageDrawable(null);
+                        if(fading!=s)return;
+                        fading=null;faded=s;
+                        if(!isDestroyed()&&Session.active==s)redraw();
+                    }
+                });
+                anim.start();
+            }
+        }
+        Exit exit=new Exit();
+        float scale=Math.min(1,1440f/Math.max(w,h));
+        Bitmap copy=Bitmap.createBitmap(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),Bitmap.Config.ARGB_8888);
+        try{
+            if(still!=null&&still.getDrawable()!=null){
+                Canvas c=new Canvas(copy);c.scale(scale,scale);still.draw(c);
+                exit.begin(copy);return;
+            }
+            if(s.surface!=null&&s.surface.isValid()){
+                PixelCopy.request(s.surface,copy,result->exit.begin(result==PixelCopy.SUCCESS?copy:null),handler);
+                handler.postDelayed(()->exit.begin(null),100);
+                return;
+            }
+        }catch(RuntimeException unavailable){/* Surface gone. Fade to the same solid backdrop. */}
+        exit.begin(null);
+    }
     private void showFarewell(Bunny target){
-        View content=root.getChildAt(root.getChildCount()-1);
         target.setVisibility(View.INVISIBLE);
         View veil=new View(this){
-            final Paint haze=new Paint(Paint.FILTER_BITMAP_FLAG);
-            final Rect bounds=new Rect();
             final int[] here=new int[2],there=new int[2];
-            Bitmap sample;
-            @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
-                sample=null;
-            }
             @Override protected void onDraw(Canvas canvas){
                 float t=(SystemClock.uptimeMillis()-target.birth)*.001f;
                 if(t>=Farewell.END||!motion()){
@@ -3024,21 +3121,7 @@ public final class MainActivity extends Activity implements Session.Ui {
                     t=Farewell.END;
                 }
                 int w=getWidth(),h=getHeight();
-                if(sample==null&&content.getWidth()>0&&content.getHeight()>0){
-                    int sw=Math.max(8,Math.min(240,w/6)),sh=Math.max(8,Math.min(240,h/6));
-                    Bitmap b=Bitmap.createBitmap(sw,sh,Bitmap.Config.ARGB_8888);
-                    Canvas small=new Canvas(b);small.drawColor(bg);
-                    small.scale(sw/(float)w,sh/(float)h);
-                    try{content.draw(small);}catch(RuntimeException unsupported){small.drawColor(bg);}
-                    sample=Bitmap.createScaledBitmap(b,sw/3,sh/3,true);
-                }
-                float slide=Farewell.slide(t),reveal=Farewell.reveal(t);
-                if(sample!=null){
-                    int zoom=(int)(w*.035f*(1-reveal));
-                    bounds.set(-zoom,-zoom,w+zoom,h+zoom);
-                    haze.setAlpha(Math.round(255*(1-reveal)));
-                    canvas.drawBitmap(sample,null,bounds,haze);
-                }
+                float slide=Farewell.slide(t);
                 canvas.drawARGB(Math.round(255*Farewell.dim(t)),6,13,31);
                 target.getLocationInWindow(there);getLocationInWindow(here);
                 float endX=there[0]-here[0]+target.getWidth()*.5f;
@@ -3126,6 +3209,13 @@ public final class MainActivity extends Activity implements Session.Ui {
         boolean watching=s!=null&&s.phase==WATCH;
         if(!watching&&desktopGuide!=null){desktopGuide.dismiss();desktopGuide=null;}
         if(watching&&watch!=null){resized();return;}
+        if(fading!=null&&fading!=s)fading=null;
+        if(faded!=s)faded=null;
+        if(s!=null&&s.phase==DONE&&s.liveAt!=0&&watch!=null&&display!=null&&faded!=s
+                &&resumed&&motion()&&display.getWidth()>0&&display.getHeight()>0){
+            if(fading==null)fadePicture(s);
+            return;
+        }
         if(full&&!watching)fullscreen(false);
         if(!watching&&watch!=null){
             stopViewerInput();viewerInput=null;

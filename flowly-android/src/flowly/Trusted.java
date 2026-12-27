@@ -94,6 +94,16 @@ final class Trusted {
             targets.add(InetAddress.getByName("255.255.255.255"));
             return targets;
     }
+    private static void sendInvitation(DatagramSocket socket,Set<InetAddress> targets,byte[] data,Session s){
+        String saved=store(s.app).getString("ip."+s.trusted,"");
+        for(InetAddress target:targets){
+            try{socket.send(new DatagramPacket(data,data.length,target,PORT));}catch(IOException ignored){}
+            String ip=target.getHostAddress();
+            if(ip.equals(s.route)||ip.equals(saved))try{
+                socket.send(new DatagramPacket(data,data.length,target,Near.PORT));
+            }catch(IOException ignored){}
+        }
+    }
     private static byte[] packet(Session s,int purpose)throws Exception{
         return ByteBuffer.allocate(60).put(s.nonce).put(mac(s.trusted,(byte)purpose,s.nonce)).array();
     }
@@ -109,11 +119,7 @@ final class Trusted {
                 long now=SystemClock.elapsedRealtime();
                 if(now>=next){
                     next=now+1200;
-                    for(InetAddress target:targets)try{
-                        socket.send(new DatagramPacket(request,request.length,target,PORT));
-                        if(!s.route.isEmpty()&&target.getHostAddress().equals(s.route))
-                            socket.send(new DatagramPacket(request,request.length,target,Near.PORT));
-                    }catch(IOException ignored){}
+                    sendInvitation(socket,targets,request,s);
                 }
                 DatagramPacket reply=new DatagramPacket(new byte[61],61);
                 try{socket.receive(reply);}catch(SocketTimeoutException timeout){continue;}
@@ -140,7 +146,7 @@ final class Trusted {
             Set<InetAddress> targets=destinations(s);
             byte[] data=ByteBuffer.allocate(60).put(s.nonce).put(mac(s.trusted,(byte)1,s.nonce)).array();
             for(int i=0;i<20&&!s.closed&&!s.joined;i++){
-                for(InetAddress target:targets)try{socket.send(new DatagramPacket(data,data.length,target,PORT));}catch(Exception ignored){}
+                sendInvitation(socket,targets,data,s);
                 SystemClock.sleep(1200);
             }
             if(!s.closed&&!s.joined)s.fail("Нет ответа. Включите ожидание на втором устройстве и проверьте общую сеть Wi-Fi.");

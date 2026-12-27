@@ -45,7 +45,12 @@ final class Net {
         for(var a:adapters())if(a.getBroadcast()!=null)dst.add(a.getBroadcast());
         dst.add(InetAddress.getByName("255.255.255.255"));
         socket.setBroadcast(true);
-        for(var a:dst)try{socket.send(new DatagramPacket(data,data.length,a,port));}catch(IOException ignored){}
+        for(var a:dst){
+            try{socket.send(new DatagramPacket(data,data.length,a,port));}catch(IOException ignored){}
+            if(port==TRUST&&a.getHostAddress().equals(direct))try{
+                socket.send(new DatagramPacket(data,data.length,a,Near.PORT));
+            }catch(IOException ignored){}
+        }
     }
     static void respond(DatagramSocket socket){
         try{

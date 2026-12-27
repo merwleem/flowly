@@ -6,12 +6,12 @@ public class ReleaseCheck {
     }
     public static void main(String[] args)throws Exception{
         String exe="-Windows-x64-Setup.exe";
-        String json="["+item("2.17","-stable.apk",false)+","+item("3.0","-stable.apk",true)+","+item("2.16.3",exe,false)+","+item("2.16.2",exe,false)+"]";
-        if(!"2.16.3".equals(Release.parse(json,true).version)||!"2.17".equals(Release.parse(json,false).version))throw new AssertionError();
+        String json="["+item("2.17","-stable.apk",false)+","+item("3.0","-stable.apk",true)+","+item("2.16.4",exe,false)+","+item("2.16.3",exe,false)+"]";
+        if(!"2.16.4".equals(Release.parse(json,true).version)||!"2.17".equals(Release.parse(json,false).version))throw new AssertionError();
         if(Release.parse(item("2.13","-stable.apk",false),false)!=null)throw new AssertionError();
         if(Release.parse(item("2.17","-unsigned.apk",false),false)!=null)throw new AssertionError();
         if(Release.parse(item("2.17",".apk",false),false)!=null)throw new AssertionError("Wrong Android package");
-        if(Release.parse(item("2.16.2","-stable.apk",false),false)!=null)throw new AssertionError("Same version");
+        if(Release.parse(item("2.16.3","-stable.apk",false),false)!=null)throw new AssertionError("Same version");
         System.out.println("Release selection OK");
     }
 }

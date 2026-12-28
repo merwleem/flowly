@@ -1,0 +1,169 @@
+name: flowly 2.18.1 · macOS
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/macos2181.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency: flowly-mac-2181
+
+jobs:
+  sources:
+    if: github.repository == 'merwleem/flowly' && github.actor == 'merwleem' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      rev: ${{ steps.source.outputs.rev }}
+      draft: ${{ steps.source.outputs.draft }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Apply the reviewed source changes once
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          draft=$(gh api "$api?per_page=50" --jq '.[] | select(.draft and any(.assets[]; .id == 956552245 and .name == "flowly2181.patch")) | .id')
+          if [[ ! -f flowly-macos/build.sh ]]; then
+            test "$(git rev-parse HEAD^)" = 556cb49113a8805e1e2e17d7aadf2f5feab11094
+            [[ "$draft" =~ ^[0-9]+$ ]]
+            gh api -H 'Accept: application/octet-stream' "$api/assets/956552245" > "$RUNNER_TEMP/changes.patch"
+            echo "5fc1ae364241a62baa61ebb921cd656c553da989f9d6b4a35e272162094e4183  $RUNNER_TEMP/changes.patch" | sha256sum -c -
+            git apply --index --whitespace=error-all "$RUNNER_TEMP/changes.patch"
+            git diff --cached --check
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Добавить flowly для Mac на Apple Silicon и Intel, исходники iOS и поддержку USB на компьютерах'
+            git push origin HEAD:main
+          fi
+          echo "rev=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+
+  mac:
+    needs: sources
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.sources.outputs.rev }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile and sign on ${{ matrix.arch }}
+        run: |
+          sw_vers
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          bash flowly-macos/build.sh --arch "${{ matrix.arch }}"
+      - name: Verify the extracted app and launch the bundled JVM
+        run: |
+          ditto -x -k release-2.18.1/flowly-*-macOS-*.zip "$RUNNER_TEMP/Test Mac"
+          app="$RUNNER_TEMP/Test Mac/flowly.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          bash flowly-macos/tests/test.sh "$app"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mac-${{ matrix.arch }}
+          path: release-2.18.1/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  network:
+    needs: sources
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.sources.outputs.rev }}
+          persist-credentials: false
+      - name: Local discovery and invitation compatibility
+        run: |
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          python3 flowly-macos/tests/discovery.py
+          python3 flowly-ios/tests/discovery.py
+          python3 flowly-android/tests/nearby.py
+
+  stage:
+    needs: [sources, mac, network]
+    if: needs.sources.outputs.draft != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.sources.outputs.rev }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: mac-*
+          merge-multiple: true
+          path: dist
+      - name: Verify all downloads and the update index
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          python3 ../flowly-macos/verify.py flowly-*-macOS-{arm64,x86_64}.zip
+          for file in flowly-2.17.0-stable.apk flowly-2.18.0-Windows-x64-Setup.exe flowly-2.18.0-iOS-arm64-rootful.deb flowly-2.18.0-iOS15-arm64-rootless.deb; do
+            curl -fsSL --retry 3 "https://github.com/merwleem/flowly/releases/download/v2.18.0/$file" -o "$file"
+          done
+          sha256sum -c - <<'HASHES'
+          663b3507d7003cfe9b8021fbbf7b8149e74207cd94651855b9d0fc664961148e  flowly-2.17.0-stable.apk
+          42110494cd172f43d4ed6861be9c025cfc6caf65e425fa1d958c7ba07269d682  flowly-2.18.0-Windows-x64-Setup.exe
+          ea5e9157db02a0a5b83ce17904beb9614c6c7c3322dba58c8fe1e1f36ce7c962  flowly-2.18.0-iOS-arm64-rootful.deb
+          676b3da6058ae6b937b5c99f9219942fa01a682d3c057a0793a691c340f03468  flowly-2.18.0-iOS15-arm64-rootless.deb
+          HASHES
+          python3 ../tools/update-index.py *.apk *.exe *.zip
+          python3 ../tools/check-update.py . --repo ..
+          sha256sum flowly-*
+      - name: Attach verified files to the draft for manual publication
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ needs.sources.outputs.draft }}
+          REV: ${{ needs.sources.outputs.rev }}
+        run: |
+          set -euo pipefail
+          [[ "$DRAFT" =~ ^[0-9]+$ ]]
+          api="repos/$GITHUB_REPOSITORY/releases"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$REV"
+          gh api "$api/$DRAFT" | jq -e '.draft and any(.assets[]; .id==956552245 and .name=="flowly2181.patch")'
+          for file in flowly-2.18.1-macOS-{arm64,x86_64}.zip *.apk *.exe *.deb flowly-updates.json; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            existing=$(gh api "$api/$DRAFT" | jq -r --arg file "$file" '.assets[] | select(.name==$file) | .digest')
+            if [[ -z "$existing" ]]; then
+              existing=$(gh api --method POST -H 'Content-Type: application/octet-stream' "https://uploads.github.com/$api/$DRAFT/assets?name=$file" --input "$file" --jq .digest)
+            fi
+            test "$existing" = "$digest"
+            echo "$file: $digest"
+          done
+          gh api "$api/$DRAFT" | jq -e '.draft and (.assets | length == 8)'
+          gh api -X PATCH "$api/$DRAFT" -f tag_name=v2.18.1 -f target_commitish="$REV" -F draft=true --jq .html_url
+          gh api --method DELETE "$api/assets/956552245"
+          gh api "$api/$DRAFT" | jq -e '.draft and (.assets | length == 7) and .tag_name=="v2.18.1"'

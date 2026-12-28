@@ -7,7 +7,8 @@ import java.awt.image.BufferedImage;
 
 final class Screen extends JPanel {
     final App app;
-    volatile BufferedImage frame;
+    record Picture(BufferedImage image,int turns){}
+    volatile Picture frame;
     long painted;
     private BufferedImage lastPainted;
     boolean held;
@@ -15,25 +16,42 @@ final class Screen extends JPanel {
     int sizing=App.pref.getInt("screenFit",0);
     long last;
     final Timer refresh=new Timer(110,e->move());
-    void present(Flow f,BufferedImage image){
+    void present(Flow f,BufferedImage image,int turns){
         if(app.job!=f)return;
-        frame=image;repaint();
+        frame=new Picture(image,turns);repaint();
     }
-    Rectangle area(){
-        BufferedImage im=frame;if(im==null)return new Rectangle();
-        int[] sz=ScreenFit.size(getWidth(),getHeight(),im.getWidth(),im.getHeight(),sizing);
+    Rectangle area(){return area(frame);}
+    Rectangle area(Picture picture){
+        if(picture==null)return new Rectangle();
+        BufferedImage im=picture.image();
+        boolean side=(picture.turns()&1)!=0;
+        int[] sz=ScreenFit.size(getWidth(),getHeight(),side?im.getHeight():im.getWidth(),side?im.getWidth():im.getHeight(),sizing);
         int w=sz[0],h=sz[1];
         return new Rectangle((getWidth()-w)/2,(getHeight()-h)/2,w,h);
     }
     protected void paintComponent(Graphics g){
-        super.paintComponent(g);Rectangle r=area();
+        super.paintComponent(g);
+        Picture picture=frame;
+        if(picture==null)return;
+        Rectangle r=area(picture);
         Flow current=app.job;
-        if(frame!=null)((Graphics2D)g).setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+        ((Graphics2D)g).setRenderingHint(RenderingHints.KEY_INTERPOLATION,
             current!=null&&current.media.fast?RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR:RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        BufferedImage currentFrame=frame;
-        if(currentFrame!=null&&currentFrame!=lastPainted)painted++;
+        BufferedImage currentFrame=picture.image();
+        if(currentFrame!=lastPainted)painted++;
         lastPainted=currentFrame;
-        g.drawImage(currentFrame,r.x,r.y,r.width,r.height,null);
+        int turns=picture.turns();
+        if(turns==0)g.drawImage(currentFrame,r.x,r.y,r.width,r.height,null);
+        else{
+            // ReplayKit describes the physical orientation separately from
+            // the compressed pixels. Rotate during painting, without a new bitmap.
+            Graphics2D rotated=(Graphics2D)g.create();
+            rotated.translate(r.x+(turns<=2?r.width:0),r.y+(turns>=2?r.height:0));
+            rotated.rotate(turns*Math.PI*.5);
+            boolean side=(turns&1)!=0;
+            rotated.drawImage(currentFrame,0,0,side?r.height:r.width,side?r.width:r.height,null);
+            rotated.dispose();
+        }
     }
     void position(MouseEvent e){
         Rectangle r=area();if(r.isEmpty())return;

@@ -108,6 +108,10 @@ final class Flow {
                         link.signal(Link.DENY);stop("Показ отменён");return;
                     }
                     check(!closed);
+                    if(!DesktopOS.canCapture()){
+                        try{link.signal(Link.DENY);}finally{stop(DesktopOS.CAPTURE_FAILURE);}
+                        return;
+                    }
                     if(extended){
                         status("Подключаем второй монитор…");
                         try{
@@ -128,8 +132,14 @@ final class Flow {
                     }
                     if(permission==2&&link.controlsSupported){
                         controlApproved=true;
-                        try{pointer=new DesktopPointer(this,media.primary);}
-                        catch(Exception e){controlApproved=false;status("Нет доступа к мыши. Доступен только показ.");}
+                        try{
+                            if(!DesktopOS.canControl())throw new IOException();
+                            pointer=new DesktopPointer(this,media.primary);
+                        }catch(Exception|LinkageError e){
+                            controlApproved=false;
+                            if(DesktopOS.MAC)ui.later(this,()->JOptionPane.showMessageDialog(ui,DesktopOS.CONTROL_FAILURE,"Только показ",JOptionPane.INFORMATION_MESSAGE));
+                            else status(DesktopOS.CONTROL_FAILURE);
+                        }
                     }
                     check(!closed);ui.later(this,()->ui.active(this));
                     media.capture();
@@ -141,7 +151,8 @@ final class Flow {
                     link.tls.setSoTimeout(25000);
                     media.receive();
                 }
-            }catch(Exception e){if(!closed)stop(wired&&link==null?"Проверьте код USB и повторите подключение.":link==null?(code.length()==32?"Нет связи. Откройте flowly на обоих устройствах и повторите приглашение.":"Нет подключения. Проверьте код, сеть и брандмауэр."):"Передача прервана. Проверьте соединение и формат медиа.");}
+            }catch(LinkageError e){if(!closed)stop("Системный компонент недоступен. Проверьте установку flowly.");}
+            catch(Exception e){if(!closed)stop(wired&&link==null?"Проверьте код USB и повторите подключение.":link==null?(code.length()==32?"Нет связи. Откройте flowly на обоих устройствах и повторите приглашение.":"Нет подключения. Проверьте код, сеть и брандмауэр."):"Передача прервана. Проверьте соединение и формат медиа.");}
             finally{
                 close(server);close(udp);close(socket);if(process!=null)process.destroyForcibly();
                 if(display!=null)display.close();
@@ -181,6 +192,10 @@ final class Flow {
     }
     void hello(Link ch)throws Exception{
         String other=ch.names("\u200b"+Net.name,wired);if(!ch.peerType.isEmpty())App.pref.put("kind."+other,ch.peerType);
+        if(ch.ios){
+            sound=false;
+            if(!wired&&host)socket.setSendBufferSize(ch.fastIos?32768:65536);
+        }
         if(files&&host)check(ch.in.readInt()==FM);
         if(files&&!host){ch.out.writeInt(FM);ch.out.flush();}
         check(!closed);peer=other;link=ch;
@@ -279,6 +294,7 @@ final class Flow {
     }
     void touch(int kind,int dt,float... xy){
         long g=grant;if(g==0||closed)return;
+        if(link.ios&&(!link.fastIos||kind!=Touch.START&&kind!=Touch.MOVE&&kind!=Touch.UP&&kind!=Touch.CANCEL))return;
         try{input.execute(()->{try{if(grant==g&&!closed)link.touch(new Touch(g,kind,dt,xy));}catch(Exception e){stop("Нет связи");}});}catch(RejectedExecutionException ignored){}
     }
 }

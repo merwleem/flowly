@@ -15,12 +15,14 @@ final class About {
         JDialog dialog=new JDialog(app,"О программе",true);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         JPanel box=App.card(App.surface);dialog.setContentPane(box);
-        App.add(box,App.label("flowly 2.16.4  ·  Windows x64",25,App.INK),0);
+        App.add(box,App.label("flowly "+DesktopOS.VERSION+"  ·  "+DesktopOS.PLATFORM,25,App.INK),0);
         App.add(box,App.label("Разработчик — merwleem",15,App.FAINT),6);
         LinkedHashMap<String,String> pages=new LinkedHashMap<>();
         pages.put("Обзор и исходники","legal/components.txt");
-        pages.put("Сертификаты драйвера и подписи","legal/driver-certificates.txt");
-        pages.put("Virtual Display Driver · MIT","legal/VDD-LICENSE.txt");
+        if(!DesktopOS.MAC){
+            pages.put("Сертификаты драйвера и подписи","legal/driver-certificates.txt");
+            pages.put("Virtual Display Driver · MIT","legal/VDD-LICENSE.txt");
+        }
         pages.put("Android Debug Bridge · USB","legal/adb-notices.txt");
         pages.put("Состав сборки ADB","legal/adb-sbom.json");
         pages.put("Bouncy Castle","BouncyCastle-LICENSE.txt");
@@ -30,8 +32,10 @@ final class About {
         pages.put("FFmpeg · GPL 3","GPL-3");
         pages.put("ImageIO FFmpeg","ImageIO-license.txt");
         pages.put("OpenJDK · GPL 2 с Classpath Exception","runtime/legal/java.base/LICENSE");
-        pages.put("NSIS и компоненты установщика","legal/NSIS.txt");
-        pages.put("MinGW-w64","legal/MinGW.txt");
+        if(!DesktopOS.MAC){
+            pages.put("NSIS и компоненты установщика","legal/NSIS.txt");
+            pages.put("MinGW-w64","legal/MinGW.txt");
+        }
         JComboBox<String> list=new JComboBox<>(pages.keySet().toArray(String[]::new));App.add(box,list,14);
         JTextArea text=new JTextArea(14,48);
         text.setEditable(false);text.setLineWrap(true);text.setWrapStyleWord(true);text.setFont(App.font(14,false));

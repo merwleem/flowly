@@ -8,6 +8,8 @@ final class Touch {
     // Pen samples keep the same framing as gestures. For these types only, the
     // duration field contains Windows Ink pressure (0..1024) and an eraser bit.
     static final int PEN_DOWN=19,PEN_MOVE=20,PEN_UP=21,PEN_HOVER=22,PEN_LEAVE=23,ERASER=2048;
+    static final int HOVER=24,CLICK=25,RIGHT_CLICK=26,DRAG_START=27,DRAG_MOVE=28,DRAG_END=29,WHEEL=30,ZOOM=31;
+    boolean trackpad(){return kind>=HOVER&&kind<=ZOOM;}
     boolean pen(){return kind>=PEN_DOWN&&kind<=PEN_LEAVE;}
     boolean motion(){return kind==MOVE||kind==PEN_MOVE||kind==PEN_HOVER;}
     final long grant;
@@ -19,6 +21,8 @@ final class Touch {
     private static boolean unit(float x){return x>=0&&x<=1;}
     boolean valid(){
         if(grant==0)return false;
+        if(trackpad())return xy.length==2&&unit(xy[0])&&unit(xy[1])
+            &&(kind<WHEEL?duration==16:duration>=1&&duration<=9&&duration!=5);
         if(pen())return xy.length==2&&unit(xy[0])&&unit(xy[1])
                 &&duration>=0&&(duration&~ERASER)<=1024
                 &&(kind<PEN_HOVER||(duration&~ERASER)==0);

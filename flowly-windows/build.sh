@@ -2,7 +2,9 @@
 # Linux, JDK 21, NSIS 3.11, ImageMagick, zip, unzip, curl, gcc-mingw-w64-x86-64, openssl
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p win/{dist,classes}
+mkdir -p win/dist
+classes=$(mktemp -d win/classes.XXXXXX)
+trap 'rm -rf "$classes"' EXIT
 get_dependency(){
  if [ -f "win/$2" ]; then return; fi
  echo "Downloading $2"
@@ -43,7 +45,8 @@ cp flowly-windows/{README.txt,BouncyCastle-LICENSE.txt} /usr/share/common-licens
 bash flowly-windows/legal.sh
 java flowly-windows/src/flowly/Bunny.java win/dist/mark.png
 convert win/dist/mark.png -define icon:auto-resize=256,128,64,48,32,16 win/dist/mark.ico
-java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp "$(echo win/dist/*.jar | tr ' ' ':')" -d win/classes win/generated/DriverDigest.java $(find flowly-windows/src -name '*.java')
-(cd win/classes && zip -qr ../dist/flowly.jar .)
+rm -f win/dist/flowly.jar
+java -m jdk.compiler/com.sun.tools.javac.Main --release 21 -encoding UTF-8 -cp "$(echo win/dist/*.jar | tr ' ' ':')" -d "$classes" win/generated/DriverDigest.java $(find flowly-windows/src -name '*.java')
+(cd "$classes" && zip -qr ../dist/flowly.jar .)
 makensis -INPUTCHARSET UTF8 flowly-windows/launcher.nsi
 makensis -INPUTCHARSET UTF8 flowly-windows/setup.nsi

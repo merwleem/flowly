@@ -1669,6 +1669,19 @@ public final class MainActivity extends Activity implements Session.Ui {
             
             if(action==SECOND&&!"pc".equals(p.kind))continue;
             if(!shown.add(p.beacon))continue;
+            if(p.ios){
+                add(nearbyList,option(deviceIcon(p.kind),p.name,"iOS · "+p.ip,true,true,()->{
+                    Runnable receive=()->{medium=1;action=REQUEST_SCREEN;manual=true;address=p.ip;entry();};
+                    Runnable share=()->{medium=1;action=SHOW_SCREEN;send();};
+                    if(page==HOME&&action==SHOW_SCREEN)share.run();
+                    else if(page==HOME&&action==REQUEST_SCREEN)receive.run();
+                    else sheet(p.name,"Подключение по коду",(dlg,col)->{
+                        add(col,button("Показать мой экран",Art.CAST,primary,onPrimary,()->{dlg.dismiss();share.run();}),12);
+                        add(col,button("Запросить экран",Art.SCREEN,soft,ink,()->{dlg.dismiss();receive.run();}),6);
+                    });
+                }),5);
+                continue;
+            }
             String saved=Trusted.nearby(this,p);
             if(page==HOME&&action!=0){
                 boolean paired=!saved.isEmpty();
@@ -1865,7 +1878,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.16.4",14,muted,450),24);
+        add(right,center("flowly  ·  2.17.0",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1913,7 +1926,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
     }
     private void about(){
-        sheet("О программе","flowly 2.16.4  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.17.0  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,

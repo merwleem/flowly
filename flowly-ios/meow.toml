@@ -1,0 +1,19 @@
+[deb.package]
+output = "build/flowly-ios.deb"
+control = "control"
+scripts = { postinst = "refresh", postrm = "refresh" }
+require_exec = ["Applications/Flowly.app/Flowly", "Applications/Flowly.app/PlugIns/Upload.appex/Upload", "Applications/Flowly.app/PlugIns/Setup.appex/Setup"]
+
+[[deb.package.tree]]
+from = "build/Flowly.app"
+to = "Applications/Flowly.app"
+
+[deb.rootless]
+output = "build/flowly-ios15-rootless.deb"
+prefix = "var/jb"
+control = "control-rootless"
+scripts = { postinst = "refresh", postrm = "refresh" }
+
+[[deb.rootless.tree]]
+from = "build/Flowly.app"
+to = "Applications/Flowly.app"

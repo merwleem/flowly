@@ -1,0 +1,6 @@
+#!/bin/sh
+PATH=/var/jb/usr/bin:/var/jb/bin:$PATH
+if command -v uicache >/dev/null 2>&1; then
+    uicache -a || uicache || true
+fi
+exit 0

@@ -14,7 +14,7 @@ final class Release {
             URL u=new URL(url);String host=u.getHost();
             if(!u.getProtocol().equals("https")||!(host.equals("github.com")||host.equals("api.github.com")||host.endsWith(".githubusercontent.com")))throw new IOException();
             HttpURLConnection c=(HttpURLConnection)u.openConnection();
-            c.setRequestProperty("User-Agent","flowly/2.16.4");c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("User-Agent","flowly/2.18.0");c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);c.setConnectTimeout(10000);c.setReadTimeout(25000);
             int code=c.getResponseCode();
             if(code==200)return c.getInputStream();
@@ -28,6 +28,9 @@ final class Release {
         if(!m.find())throw new IOException();return m.group(1);
     }
     static Release latest(boolean pc)throws Exception{
+        return latest(pc?"-Windows-x64-Setup.exe":"-stable.apk","2.18.0");
+    }
+    static Release latest(String suffix,String current)throws Exception{
         Exception failure=null;
         for(String url:new String[]{"https://api.github.com/repos/merwleem/flowly/releases?per_page=50",
                 page+"/download/flowly-updates.json"}){
@@ -36,7 +39,7 @@ final class Release {
                 copy(s,buf,8388608);
                 String response=buf.toString("UTF-8").trim();
                 if(!response.startsWith("[")||!response.endsWith("]"))throw new IOException("Invalid release list");
-                return parse(response,pc);
+                return parse(response,suffix,current);
             }catch(Exception e){failure=e;}
         }
         throw new IOException("Cannot check GitHub",failure);
@@ -62,7 +65,10 @@ final class Release {
         return n;
     }
     static Release parse(String json,boolean pc)throws IOException{
-        long best=number("2.16.4");Release found=null;
+        return parse(json,pc?"-Windows-x64-Setup.exe":"-stable.apk","2.18.0");
+    }
+    static Release parse(String json,String suffix,String current)throws IOException{
+        long best=number(current);Release found=null;
         Pattern preview=Pattern.compile("\"(?:draft|prerelease)\"\\s*:\\s*true");
         Pattern assets=Pattern.compile("\"assets\"\\s*:\\s*\\[");
         for(String item:objects(json)){
@@ -70,7 +76,7 @@ final class Release {
             String tag=field(item,"tag_name");
             if(!tag.matches("v[0-9]{1,5}([.][0-9]{1,5}){1,2}"))continue;
             String v=tag.substring(1);if(number(v)<=best)continue;
-            String file="flowly-"+v+(pc?"-Windows-x64-Setup.exe":"-stable.apk");
+            String file="flowly-"+v+suffix;
             Matcher m=assets.matcher(item);if(!m.find())continue;
             for(String asset:objects(item.substring(m.end(),item.length()-1))){
                 if(!asset.contains("\"browser_download_url\"")||!file.equals(field(asset,"name")))continue;

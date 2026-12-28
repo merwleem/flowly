@@ -12,6 +12,10 @@ local.properties
 *.apk
 *.exe
 *.class
+*.deb
+/release-*/
+__pycache__/
+.opencode/
 .idea/
 .gradle/
 

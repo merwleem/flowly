@@ -1,0 +1,8 @@
+Package: ru.merwleem.flowly
+Name: flowly
+Version: 2.18.0-1
+Architecture: iphoneos-arm64
+Maintainer: merwleem
+Section: Multimedia
+Depends: firmware (>= 15.0)
+Description: flowly for iOS arm64 (test build, rootless)

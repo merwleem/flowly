@@ -151,7 +151,7 @@ final class Link implements Closeable {
     private static final String V212="\026\020"+V211;
     private static final String V_PEN="\025\021"+V212;
     private static final String V_INK="\024\022"+V_PEN;
-    boolean desktopModes,identities,adaptive,penInput,inkV2;
+    boolean desktopModes,identities,adaptive,penInput,inkV2,ios;
     synchronized void desktopStart(int w,int h)throws IOException{
         out.writeByte(DESKTOP_START);out.writeInt(w);out.writeInt(h);out.flush();
     }
@@ -208,13 +208,20 @@ final class Link implements Closeable {
     }
     String peerType="";
     private static final String V_USB="\023\023"+V_INK;
+    // Optional feedback and trackpad messages. The complete historical suffix is
+    // still last, including on Wi-Fi. Only use the extension when both peers opt in.
+    private static final String V_FAST="\021\025", IOS="\022\024";
+    boolean fastIos;
     // ADB acknowledges the local TCP hop, not delivery on the far device.
     // Credit is returned only after the far application consumes the complete frame.
     static final class VideoWindow {
+        private final int limit;
         private int pending;
+        VideoWindow(){this(3);}
+        VideoWindow(int limit){this.limit=limit;}
         synchronized boolean reserve(int waitMs)throws IOException{
             long until=System.nanoTime()+waitMs*1000000L;
-            while(pending>=3){
+            while(pending>=limit){
                 long left=until-System.nanoTime();
                 if(left<=0)return false;
                 try{wait((left+999999)/1000000);}
@@ -232,7 +239,7 @@ final class Link implements Closeable {
     boolean readyVideo(int waitMs)throws IOException{return usb==null||usb.reserve(waitMs);}
     String names(String name)throws IOException{return names(name,false);}
     String names(String name,boolean cable) throws IOException {
-        byte[] b=(name+(cable?V_USB:V_INK)).getBytes("UTF-8");
+        byte[] b=(name+V_FAST+(cable?V_USB:V_INK)).getBytes("UTF-8");
         out.writeShort(b.length);
         out.write(b);
         out.flush();
@@ -241,8 +248,11 @@ final class Link implements Closeable {
         b=new byte[n];
         in.readFully(b);
         String rawName=new String(b,"UTF-8");
+        ios=rawName.endsWith(IOS+V212)||rawName.endsWith(IOS+V_USB);
+        fastIos=rawName.endsWith(V_FAST+IOS+V212)||rawName.endsWith(V_FAST+IOS+V_USB);
         peerType=rawName.startsWith("\u200b")?"pc":rawName.startsWith("\u200c")?"tablet":rawName.startsWith("\u200d")?"phone":"";
-        if(cable&&rawName.endsWith(V_USB))usb=new VideoWindow();
+        if(fastIos)usb=new VideoWindow(2);
+        else if(cable&&rawName.endsWith(V_USB))usb=new VideoWindow();
         inkV2=rawName.endsWith(V_INK);
         penInput=rawName.endsWith(V_PEN);
         adaptive=rawName.endsWith(V212);

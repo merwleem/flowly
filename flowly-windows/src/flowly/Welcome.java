@@ -6,7 +6,7 @@ import java.awt.event.*;
 import static ru.pereliv.flow.App.*;
 
 final class Welcome extends JComponent {
-    static final String VERSION="2.16.4";
+    static final String VERSION=DesktopOS.VERSION;
     final App app;
     final JLabel target;
     long start;
@@ -56,7 +56,8 @@ final class Welcome extends JComponent {
         };
         host.setPreferredSize(new Dimension(384,120));box.add(host,BorderLayout.NORTH);
         String[] names={"Привет! Я зайчик flowly","Покажем экран?","Передай файл по Wi-Fi"};
-        String[] tips={"Выбери Wi-Fi или кабель. Для USB включи отладку на Android и укажи adb.exe из Platform-Tools или scrcpy на ПК.",
+        String[] tips={DesktopOS.MAC?"Разреши доступ к локальной сети для поиска по Wi-Fi. Для USB подтверди доверие к Mac на iPhone или включи отладку на Android.":
+            "Выбери Wi-Fi или USB. Для iPhone и iPad нужны Apple Devices или iTunes и доверие к ПК. Для Android включи отладку по USB.",
             "Нажми «Создать код» и введи его на втором устройстве. Разрешай управление только тем, кому доверяешь.",
             "Открой «Файлы», выбери документ или фото и передай код получателю. Нажми на зайчика в шапке, чтобы снова открыть эти подсказки."};
         JLabel title=label("",22,INK);

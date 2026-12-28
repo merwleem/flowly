@@ -10,7 +10,7 @@ def index(paths):
     seen = set()
     for path in paths:
         name = path.name
-        match = re.fullmatch(r'flowly-([0-9]{1,5}(?:\.[0-9]{1,5}){1,2})-(stable\.apk|Windows-x64-Setup\.exe)', name)
+        match = re.fullmatch(r'flowly-([0-9]{1,5}(?:\.[0-9]{1,5}){1,2})-(stable\.apk|Windows-x64-Setup\.exe|macOS-(?:x86_64|arm64)\.zip)', name)
         if not match or match[2] in seen:
             raise ValueError(f'Unexpected filename or duplicate platform: {name}')
         seen.add(match[2])
@@ -20,8 +20,9 @@ def index(paths):
         assets = releases.setdefault(tag, [])
         assets.append(dict(name=name, digest='sha256:' + digest,
             browser_download_url=f'https://github.com/merwleem/flowly/releases/download/{tag}/{name}'))
-    if len(seen) != 2:
-        raise ValueError('Provide the current APK and EXE')
+    required = {'stable.apk', 'Windows-x64-Setup.exe'}
+    if seen != required and seen != required | {'macOS-x86_64.zip', 'macOS-arm64.zip'}:
+        raise ValueError('Provide the current APK and EXE, optionally with both macOS ZIPs')
     return [dict(tag_name=t, assets=a, draft=False, prerelease=False) for t, a in releases.items()]
 
 if __name__ == '__main__':

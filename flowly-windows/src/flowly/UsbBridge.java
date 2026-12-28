@@ -15,6 +15,7 @@ final class UsbBridge {
             Path location=Path.of(UsbBridge.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             Path root=Files.isDirectory(location)?location:location.getParent();
             Path dir=root.resolve("adb");
+            if(DesktopOS.MAC)return Files.isExecutable(dir.resolve("adb"))?dir.resolve("adb"):null;
             for(String file:List.of("adb.exe","AdbWinApi.dll","AdbWinUsbApi.dll")){
                 if(!Files.isRegularFile(dir.resolve(file)))return null;
             }
@@ -26,7 +27,8 @@ final class UsbBridge {
         if(builtin!=null)return builtin;
         try{
             Path file=Path.of(selected);
-            if(file.isAbsolute()&&file.getFileName().toString().equalsIgnoreCase("adb.exe")&&Files.isRegularFile(file))return file;
+            if(file.isAbsolute()&&file.getFileName().toString().equalsIgnoreCase(DesktopOS.ADB)
+                    &&Files.isRegularFile(file)&&(!DesktopOS.MAC||Files.isExecutable(file)))return file;
         }catch(InvalidPathException ignored){}
         return null;
     }
@@ -56,7 +58,7 @@ final class UsbBridge {
             if(process.exitValue()!=0){
                 if(out.contains("unauthorized"))throw new IOException("Разрешите отладку на Android. Ждём подтверждения…");
                 if(out.contains("more than one"))throw new IOException("Оставьте подключённым одно устройство USB.");
-                throw new IOException("ADB не видит устройство. Проверьте кабель, отладку и драйвер USB.");
+                throw new IOException(DesktopOS.MAC?"ADB не видит Android. Проверьте кабель и отладку по USB.":"ADB не видит устройство. Проверьте кабель, отладку и драйвер USB.");
             }
             return out.substring(out.lastIndexOf('\n')+1).trim();
         }catch(InterruptedException ex){Thread.currentThread().interrupt();throw new IOException("Подключение отменено",ex);}
@@ -80,13 +82,16 @@ final class UsbBridge {
         try{
             s.connect(new InetSocketAddress("127.0.0.1",port),3000);
             s.setSoTimeout(5000);
-            var in=new DataInputStream(s.getInputStream());
-            if(in.readInt()!=0x46555331)throw new IOException();
-            int role=in.readUnsignedByte();
-            if(role!=1&&role!=2)throw new IOException();
-            return new Peer(s,role==2);
+            return readRole(s);
         }catch(IOException e){
             s.close();throw new IOException("На Android нажмите «Подключиться по USB» и оставьте код открытым.",e);
         }
+    }
+    static Peer readRole(Socket s)throws IOException{
+        var in=new DataInputStream(s.getInputStream());
+        if(in.readInt()!=0x46555331)throw new IOException("Неизвестный ответ USB");
+        int role=in.readUnsignedByte();
+        if(role!=1&&role!=2)throw new IOException("Неизвестный режим USB");
+        return new Peer(s,role==2);
     }
 }

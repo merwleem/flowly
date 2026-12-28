@@ -10,7 +10,7 @@ final class Near implements AutoCloseable {
     static final class Peer {
         final String ip,name,kind,beacon;
         long seen;
-        boolean receipts,direct;
+        boolean receipts,direct,ios;
         Peer(String i,String n,String k,String b){beacon=b;ip=i;name=n;kind=k;seen=System.nanoTime();}
     }
     interface Events {
@@ -196,6 +196,7 @@ final class Near implements AutoCloseable {
                 if(x==null)continue;
                 String ip=a.getHostAddress();
                 Peer old=peers.get(ip),p=new Peer(ip,x[3],x[2],x[1]);if(old==null&&peers.size()>=32)continue;
+                p.ios=x[4].equals("Hios");
                 p.direct=x[4].equals("H4")||(old!=null&&old.direct&&p.beacon.equals(old.beacon)&&!x[4].startsWith("H"));
                 p.receipts=p.direct||x[4].equals("H3")||(old!=null&&old.receipts&&p.beacon.equals(old.beacon)&&!x[4].equals("H"));
                 peers.put(ip,p);

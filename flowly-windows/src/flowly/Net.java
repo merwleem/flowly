@@ -10,7 +10,6 @@ import java.math.BigInteger;
 import java.nio.file.*;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import com.sun.jna.platform.win32.Crypt32Util;
 import org.bouncycastle.cert.jcajce.*;
 import org.bouncycastle.operator.jcajce.*;
 import javax.security.auth.x500.X500Principal;
@@ -18,8 +17,8 @@ import javax.security.auth.x500.X500Principal;
 final class Net {
     static final SecureRandom rng=new SecureRandom();
     static final int CAST=42781, FILE=42791, TRUST=42785, SEND=0x50545638, REQUEST=0x50545232;
-    static final Path folder=Path.of(System.getenv("LOCALAPPDATA"),"Pereliv","devices");
-    static volatile String name=java.util.prefs.Preferences.userNodeForPackage(App.class).get("name",Optional.ofNullable(System.getenv("COMPUTERNAME")).orElse("Windows"));
+    static final Path folder=DesktopOS.data().resolve("devices");
+    static volatile String name=java.util.prefs.Preferences.userNodeForPackage(App.class).get("name",DesktopOS.name());
     static String code(){return String.format(Locale.ROOT,"%06d",rng.nextInt(1000000));}
     static Link.Identity identity() throws Exception{
         KeyPairGenerator g=KeyPairGenerator.getInstance("EC");g.initialize(256);
@@ -81,7 +80,7 @@ final class Net {
                 }
                 Path temp=Files.createTempFile(folder,"flowly-",".tmp");
                 try{
-                    Files.write(temp,Crypt32Util.cryptProtectData(buf.toByteArray()));
+                    Files.write(temp,DesktopOS.protect(buf.toByteArray()));
                     Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
                 }finally{Files.deleteIfExists(temp);}
             }
@@ -96,7 +95,7 @@ final class Net {
         ArrayList<Device> r=new ArrayList<>();
         if(Files.isDirectory(folder))try(var dir=Files.newDirectoryStream(folder,"*.pair")){
             for(Path path:dir)try{
-                DataInputStream d=new DataInputStream(new ByteArrayInputStream(Crypt32Util.cryptUnprotectData(Files.readAllBytes(path))));
+                DataInputStream d=new DataInputStream(new ByteArrayInputStream(DesktopOS.unprotect(Files.readAllBytes(path))));
                 String n=d.readUTF(),ip=d.readUTF();byte[] k=d.readNBytes(32);
                 if(k.length!=32)continue;
                 String id=d.available()>0?d.readUTF():"",kind=d.available()>0?d.readUTF():"";

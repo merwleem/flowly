@@ -9,6 +9,51 @@ import javax.imageio.ImageIO;
 
 /** Independent of ffmpeg and the tablet's AVC codec. One reusable top-down GDI buffer. */
 final class DesktopFrames implements AutoCloseable {
+    static void sound(Flow f){Net.work(()->Loopback.capture(f));}
+    // Bind the frame-sized pipe to the actual encoder PID before writing screen data.
+    interface Pipes extends StdCallLibrary {
+        Pointer CreateNamedPipeW(WString name,int access,int mode,int count,int out,int in,int timeout,Pointer sa);
+        int ConnectNamedPipe(Pointer h,Pointer overlap);
+        int GetNamedPipeClientProcessId(Pointer h,int[] pid);
+        int SetNamedPipeHandleState(Pointer h,int[] mode,Pointer count,Pointer timeout);
+        int WriteFile(Pointer h,Pointer buf,int size,int[] written,Pointer overlap);
+        int CloseHandle(Pointer h);
+    }
+    static Process launch(Media media,java.awt.Rectangle area,String path,String[] args,boolean jpeg)throws IOException{
+        Pipes api=Native.load("kernel32",Pipes.class);
+        int size=media.width*media.height*4;
+        var pipe=api.CreateNamedPipeW(new WString(path.substring("file:".length())),0x80002,9,1,size,0,0,null);
+        if(Pointer.nativeValue(pipe)==-1)throw new IOException("CreateNamedPipe");
+        Process p;
+        try{p=media.run(args);}
+        catch(IOException e){api.CloseHandle(pipe);throw e;}
+        Flow f=media.f;
+        Net.work(()->{
+            try(DesktopFrames grab=new DesktopFrames(f.display,area.width,area.height,media.width,media.height)){
+                int[] n={0};
+                long end=System.nanoTime()+3000000000L;
+                api.ConnectNamedPipe(pipe,null);
+                while(api.GetNamedPipeClientProcessId(pipe,n)==0||n[0]==0){
+                    if(System.nanoTime()>end||!p.isAlive())throw new IOException("Encoder unavailable "+Native.getLastError());
+                    Thread.sleep(5);
+                }
+                if(api.GetNamedPipeClientProcessId(pipe,n)==0||n[0]!=p.pid()||
+                        api.SetNamedPipeHandleState(pipe,new int[]{0},null,null)==0)throw new IOException("Encoder mismatch");
+                long step=1000000000L/media.target,deadline=System.nanoTime();
+                while(!f.closed&&(jpeg||!f.compatibility)&&p.isAlive()){
+                    if(f.paused){Thread.sleep(50);deadline=System.nanoTime();continue;}
+                    var bits=grab.raw(f.pointer!=null&&f.pointer.inkVisible()?null:area);
+                    if(api.WriteFile(pipe,bits,size,n,null)==0||n[0]!=size)throw new IOException("Frame write");
+                    deadline+=step;
+                    long left=deadline-System.nanoTime();
+                    if(left>0)java.util.concurrent.locks.LockSupport.parkNanos(left);
+                    else if(left < -step)deadline=System.nanoTime();
+                }
+            }catch(Exception|LinkageError failed){if(!f.closed&&!f.compatibility)System.err.println(failed);p.destroyForcibly();}
+            finally{api.CloseHandle(pipe);}
+        });
+        return p;
+    }
     interface Gdi extends StdCallLibrary {
         Pointer CreateDCW(WString driver,WString device,Pointer output,Pointer mode);
         Pointer CreateCompatibleDC(Pointer source);

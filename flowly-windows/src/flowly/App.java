@@ -30,7 +30,7 @@ public final class App extends JFrame {
     int tab;
     volatile DatagramSocket listener;
     final Map<Path,Long> seen=new ConcurrentHashMap<>();
-    static Font font(int n,boolean bold){return new Font("Segoe UI",bold?Font.BOLD:Font.PLAIN,n);}
+    static Font font(int n,boolean bold){return new Font(DesktopOS.MAC?Font.SANS_SERIF:"Segoe UI",bold?Font.BOLD:Font.PLAIN,n);}
     static JLabel label(String s,int size,Color c){
         JLabel l=new JLabel(s);l.putClientProperty("html.disable",true);l.setFont(font(size,size>=19));l.setForeground(c);return l;
     }
@@ -252,7 +252,7 @@ public final class App extends JFrame {
         p.setOpaque(false);p.setLayout(new BoxLayout(p,BoxLayout.Y_AXIS));pad(p,24,26);return p;
     }
     void styleInputs(){
-        for(JTextField field:new JTextField[]{pin,ip}){
+        for(JTextField field:new JTextField[]{pin,ip,usbCode}){
             field.updateUI();field.setBackground(mix(BG,INK,7));field.setForeground(INK);
             field.setCaretColor(INK);field.setSelectionColor(PURPLE);field.setSelectedTextColor(onPrimary);
         }
@@ -266,14 +266,19 @@ public final class App extends JFrame {
         add(box,label(f.extended?"Подключить второй монитор?":"Показать основной экран?",23,INK),0);
         add(box,deviceLabel(f.peer,f.link.peerType),15);
         if(f.extended){
-            if(pref.getBoolean("detachVdd",true))add(box,label("После сеанса flowly отключит этот виртуальный экран.",14,FAINT),10);
-            add(box,label("На устройстве будут видны окна виртуального экрана.",15,FAINT),12);
-            add(box,label(f.sound?"Передаётся весь системный звук ПК.":"Звук выключен.",15,FAINT),4);
+            if(DesktopOS.MAC&&!pref.get("vddOutput","").isEmpty()){
+                add(box,label("Будут видны все окна выбранного дисплея:",15,FAINT),12);
+                add(box,label(pref.get("vddOutput",""),15,INK),4);
+            }else{
+                if(DesktopOS.MAC||pref.getBoolean("detachVdd",true))add(box,label("После сеанса flowly отключит этот виртуальный экран.",14,FAINT),10);
+                add(box,label("На устройстве будут видны окна виртуального экрана.",15,FAINT),12);
+            }
+            add(box,label(f.sound?"Передаётся весь системный звук компьютера.":"Звук выключен.",15,FAINT),4);
         }else add(box,label(f.sound?"Будут видны экран и уведомления. Звук включён.":"Будут видны экран и уведомления. Без звука.",15,FAINT),12);
         add(box,button("Только показ",PURPLE,onPrimary,()->{choice[0]=1;dialog.dispose();}),20);
         if(f.link.controlsSupported){
             add(box,button("Показ и управление",SOFT,INK,()->{choice[0]=2;dialog.dispose();}),8);
-            add(box,label("Управление даёт доступ ко всему ПК до конца сеанса.",14,FAINT),10);
+            add(box,label("Управление даёт доступ ко всему компьютеру до конца сеанса.",14,FAINT),10);
             add(box,label("Выберите его только для своего устройства.",14,FAINT),4);
         }
         add(box,button("Отмена",RED,INK,dialog::dispose),16);
@@ -297,7 +302,7 @@ public final class App extends JFrame {
         var foot=new JPanel(new BorderLayout());foot.setOpaque(false);pad(foot,12,28);foot.add(status);
         JButton credit=new JButton("developed by merwleem :P");
         credit.setFont(font(12,false).deriveFont(Map.of(java.awt.font.TextAttribute.UNDERLINE,java.awt.font.TextAttribute.UNDERLINE_ON)));
-        credit.setForeground(PURPLE);credit.setContentAreaFilled(false);credit.setBorder(new EmptyBorder(4,8,4,0));
+        credit.setForeground(FAINT);credit.setContentAreaFilled(false);credit.setBorder(new EmptyBorder(4,8,4,0));
         credit.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));credit.setToolTipText("https://t.me/merwleem");
         credit.addActionListener(e->{
             try{Desktop.getDesktop().browse(URI.create("https://t.me/merwleem"));}
@@ -309,9 +314,12 @@ public final class App extends JFrame {
         usbCode.addActionListener(e->usbConnect());pin.addActionListener(e->join());ip.addActionListener(e->join());
         audio.setOpaque(false);audio.setFont(font(14,false));
         styleInputs();setMinimumSize(new Dimension(848,654));setSize(1040,752);setLocationRelativeTo(null);
-        audio.setSelected(pref.getBoolean("audio",false));
+        audio.setSelected(DesktopOS.hasSound()&&pref.getBoolean("audio",false));
+        if(!DesktopOS.hasSound()){audio.setEnabled(false);audio.setText("Звук компьютера доступен с macOS 13");}
         audio.addActionListener(e->pref.putBoolean("audio",audio.isSelected()));
-        discover();home(0);setVisible(true);
+    }
+    void open(){
+        home(0);setVisible(true);
         if(pref.getBoolean("listen",true))startStandby();
         new Welcome(this,brand).begin();
         new javax.swing.Timer(60000,e->{
@@ -320,11 +328,70 @@ public final class App extends JFrame {
     }
     int medium,role;
     volatile int usbEpoch;
-    final javax.swing.Timer cableTimer=new javax.swing.Timer(1700,e->scanCable());
-    boolean scanning;
+    final javax.swing.Timer cableTimer=new javax.swing.Timer(1200,e->{scanApple();scanCable();});
+    enum Cable { AUTO, APPLE, ANDROID }
+    Cable cable=Cable.AUTO;
+    boolean scanning,appleScanning;
+    String pcPin="";
+    boolean pcHost;
+    long pcUntil;
+    JLabel pcTime,appleStatus;
+    void chooseCable(Cable choice){
+        pcPin="";manualCable=false;cable=choice;home(0);
+    }
+    void offerApple(boolean host){
+        pcPin=code();pcHost=host;pcUntil=System.nanoTime()+120000000000L;
+        home(0);
+    }
+    void scanApple(){
+        if(job!=null||medium!=2||tab!=0||usbBusy||cable==Cable.ANDROID||!isShowing())return;
+        String ticket=pcPin;
+        if(!ticket.isEmpty()){
+            long seconds=(pcUntil-System.nanoTime()+999999999L)/1000000000L;
+            if(seconds<=0){chooseCable(Cable.APPLE);status.setText("Срок кода истёк. Создайте новый код.");return;}
+            pcTime.setText("Код действует ещё "+seconds+" с");
+        }
+        if(appleScanning)return;
+        appleScanning=true;
+        int epoch=usbEpoch;
+        work(()->{
+            UsbBridge.Peer peer=null;
+            String message=null;
+            try{
+                if(ticket.isEmpty())AppleUsb.device();
+                else peer=AppleUsb.open(true);
+            }catch(Exception e){message=e.getMessage()==null?"Нет ответа от службы Apple.":e.getMessage();}
+            UsbBridge.Peer result=peer;
+            String info=message;
+            SwingUtilities.invokeLater(()->{
+                appleScanning=false;
+                if(epoch!=usbEpoch||job!=null||usbBusy||!isShowing()){
+                    if(result!=null)close(result.socket());
+                    return;
+                }
+                if(result!=null){
+                    boolean expired=System.nanoTime()>=pcUntil;
+                    pcPin="";
+                    if(expired||result.host()!=pcHost){
+                        close(result.socket());chooseCable(Cable.APPLE);
+                        status.setText(expired?"Срок кода истёк":"Режимы не совпали. Выберите показ на одном устройстве и просмотр на другом.");
+                    }else beginCable(result,ticket);
+                }else if(cable==Cable.AUTO){
+                    boolean detected=info==null;
+                    appleStatus.setText(detected?"Устройство Apple подключено":DesktopOS.APPLE);
+                    status.setText(detected?"Найден iPhone или iPad. Выберите его для подключения.":"Ищем iPhone, iPad и Android по USB…");
+                }else if(cable==Cable.APPLE){
+                    appleStatus.setText(info==null?"Устройство Apple подключено":
+                        info.startsWith("Ждём ввода")?"Ждём ввода кода на iOS":"Проверьте подключение Apple");
+                    if(!ticket.isEmpty()||!usbCode.hasFocus()&&usbCode.getText().isBlank())
+                        status.setText(info==null?"iPhone или iPad подключён по USB":info);
+                }
+            });
+        });
+    }
     boolean manualCable;
     void scanCable(){
-        if(job!=null||medium!=2||tab!=0||usbBusy||manualCable||scanning||!isShowing())return;
+        if(job!=null||medium!=2||tab!=0||usbBusy||manualCable||cable==Cable.APPLE||scanning||!isShowing())return;
         Path path=UsbBridge.find(pref.get("adb",""));
         if(path==null)return;
         int epoch=usbEpoch;scanning=true;
@@ -337,7 +404,9 @@ public final class App extends JFrame {
             SwingUtilities.invokeLater(()->{
                 scanning=false;
                 if(epoch!=usbEpoch||job!=null||manualCable||usbBusy)return;
-                if(result.isEmpty())status.setText(info);
+                if(result.isEmpty()){
+                    if(cable==Cable.ANDROID)status.setText(info);
+                }
                 else connectCable(path,result);
             });
         });
@@ -345,36 +414,41 @@ public final class App extends JFrame {
     final JTextField usbCode=new JTextField();
     boolean usbBusy;
     void step(int next,int action){
-        medium=next;role=action;status.setText(next==2?"USB · Android Debug Bridge":next==1?"В одной сети":"Выберите способ подключения");home(0);
+        medium=next;role=action;pcPin="";cable=Cable.AUTO;manualCable=false;
+        status.setText(next==2?"USB · Android и iOS":next==1?"В одной сети":"Выберите способ подключения");home(0);
     }
     void browseAdb(){
         JFileChooser picker=new JFileChooser();
-        picker.setDialogTitle("Выберите adb.exe из Platform-Tools или scrcpy");
+        picker.setDialogTitle("Выберите "+DesktopOS.ADB+" из Platform-Tools или scrcpy");
         if(picker.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;
         File exe=picker.getSelectedFile();
-        if(!exe.isFile()||!exe.getName().equalsIgnoreCase("adb.exe")){
-            status.setText("Нужен файл adb.exe");return;
+        if(!exe.isFile()||!exe.getName().equalsIgnoreCase(DesktopOS.ADB)||DesktopOS.MAC&&!exe.canExecute()){
+            status.setText("Нужен исполняемый файл "+DesktopOS.ADB);return;
         }
         pref.put("adb",exe.getAbsolutePath());home(0);
     }
     void usbConnect(){
         if(job!=null||usbBusy||medium!=2||tab!=0)return;
         String code=usbCode.getText().replace(" ","");
-        if(!code.matches("[0-9]{6}")){status.setText("Введите шесть цифр с Android");return;}
+        if(!code.matches("[0-9]{6}")){status.setText("Введите шесть цифр с устройства");return;}
+        if(cable==Cable.APPLE){connectCable(null,code);return;}
         Path path=UsbBridge.find(pref.get("adb",""));
-        if(path==null){status.setText("Укажите adb.exe из Platform-Tools или scrcpy");return;}
+        if(path==null){status.setText("Укажите "+DesktopOS.ADB+" из Platform-Tools или scrcpy");return;}
         connectCable(path,code);
     }
+    void beginCable(UsbBridge.Peer peer,String code){
+        usbBusy=false;pcPin="";
+        Flow flow=new Flow(this,peer.host(),false,null,code,"",null,null,null);
+        flow.wired=true;flow.socket=peer.socket();usbCode.setText("");begin(flow);
+    }
     void connectCable(Path path,String code){
-        int epoch=usbEpoch;usbBusy=true;status.setText("Подключаем Android по USB…");
+        int epoch=usbEpoch;usbBusy=true;status.setText(path==null?"Подключаем iPhone по USB…":"Подключаем Android по USB…");
         work(()->{
             try{
-                var peer=UsbBridge.open(path);
+                var peer=path==null?AppleUsb.open():UsbBridge.open(path);
                 SwingUtilities.invokeLater(()->{
                     if(usbEpoch!=epoch||job!=null){close(peer.socket());return;}
-                    usbBusy=false;
-                    Flow flow=new Flow(this,peer.host(),false,null,code,"",null,null,null);
-                    flow.wired=true;flow.socket=peer.socket();usbCode.setText("");begin(flow);
+                    beginCable(peer,code);
                 });
             }catch(Exception e){
                 SwingUtilities.invokeLater(()->{if(usbEpoch==epoch){usbBusy=false;status.setText(e.getMessage());}});
@@ -383,10 +457,12 @@ public final class App extends JFrame {
     }
     void connection(JPanel a,JPanel b){
         boolean usb=medium==2;
-        String heading=medium==0?"Как подключиться?":usb?"Отладка по USB":role==0?"Что хотите сделать?":role==1?"Запросить экран":"Показать свой экран";
-        add(a,label(heading,27,INK),0);
-        add(a,usb?new UsbGuide():new Artwork(false),10);
-        if(medium!=0)add(a,button("Назад",surface,INK,()->step(role==0?0:1,0)),12);
+        String heading=medium==0?"Как подключиться?":usb?"Подключение по USB":role==0?"Что хотите сделать?":role==1?"Запросить экран":"Показать свой экран";
+        add(a,label(heading,DesktopOS.MAC?23:27,INK),0);
+        add(a,usb&&cable==Cable.ANDROID?new UsbGuide():new Artwork(false),10);
+        if(medium!=0)add(a,button("Назад",surface,INK,()->{
+            if(usb&&cable!=Cable.AUTO)chooseCable(Cable.AUTO);else step(role==0?0:1,0);
+        }),12);
         if(medium==0){
             add(a,label("Один экран на двоих",23,INK),24);
             add(a,label("Покажите рабочий стол или подключите",15,FAINT),9);
@@ -394,10 +470,49 @@ public final class App extends JFrame {
             add(b,label("Подключение",26,INK),2);
             add(b,label("Откройте flowly на обоих устройствах",15,FAINT),8);
             add(b,Expressive.choice("По Wi-Fi","В одной сети",false,()->step(1,0)),24);
-            add(b,Expressive.choice("Кабель USB","С отладкой Android",true,()->step(2,0)),12);
+            add(b,Expressive.choice("Кабель USB","Android, iPhone или iPad",true,()->step(2,0)),12);
             JButton devices=button("Мои устройства",mix(surface,SOFT,45),INK,()->home(2));
             devices.setIcon(Artwork.tab(2));devices.setIconTextGap(10);add(b,devices,20);
         }else if(usb){
+            cableTimer.setInitialDelay(100);
+            if(cable==Cable.AUTO){
+                add(a,label("Используйте кабель передачи данных.",15,FAINT),20);
+                add(a,label("Разблокируйте телефон или планшет.",15,FAINT),6);
+                add(b,label("Выберите устройство",24,INK),10);
+                add(b,label("Поиск по USB уже идёт.",15,FAINT),8);
+                add(b,button("iPhone или iPad",PURPLE,onPrimary,()->chooseCable(Cable.APPLE)),22);
+                appleStatus=label(DesktopOS.APPLE,14,FAINT);add(b,appleStatus,8);
+                add(b,button("Android",SOFT,INK,()->chooseCable(Cable.ANDROID)),20);
+                add(b,label("Отладка по USB и ADB",14,FAINT),8);
+                status.setText("Ищем iPhone, iPad и Android по USB…");cableTimer.start();return;
+            }
+            if(cable==Cable.APPLE){
+                add(a,label(DesktopOS.MAC?"Проверьте устройство в Finder.":"Apple Devices или iTunes должны видеть",14,FAINT),16);
+                add(a,label(DesktopOS.MAC?"Подтвердите доверие к этому Mac.":"одно устройство. Подтвердите доверие к ПК.",14,FAINT),4);
+                add(b,label("iPhone и iPad",24,INK),4);
+                appleStatus=label("Проверяем подключение…",14,FAINT);add(b,appleStatus,6);
+                if(pcPin.isEmpty()){
+                    add(b,label(DesktopOS.MAC?"Создать код на Mac":"Создать код на ПК",16,FAINT),16);
+                    add(b,button(DesktopOS.MAC?"Показать экран Mac":"Показать экран ПК",PURPLE,onPrimary,()->offerApple(true)),8);
+                    add(b,button("Смотреть экран iPhone или iPad",SOFT,INK,()->offerApple(false)),8);
+                    add(b,label("Или введите код с устройства",16,FAINT),22);
+                    usbCode.putClientProperty("JTextField.placeholderText","000 000");
+                    usbCode.setFont(font(24,true));usbCode.setMargin(new Insets(8,14,8,14));
+                    usbCode.setForeground(pin.getForeground());usbCode.setBackground(pin.getBackground());usbCode.setCaretColor(INK);
+                    add(b,usbCode,7);add(b,button("Подключиться по коду",SOFT,INK,this::usbConnect),10);
+                }else{
+                    add(b,label(pcHost?"Показ рабочего стола":"Просмотр экрана iOS",18,INK),20);
+                    add(b,label(pcPin.substring(0,3)+" "+pcPin.substring(3),48,INK),16);
+                    pcTime=label("Код действует 120 с",15,FAINT);add(b,pcTime,5);
+                    add(b,label("На iOS: «Кабель USB» →",15,FAINT),18);
+                    add(b,label(pcHost?"«Запросить экран» или «Второй монитор»":"«Показать свой экран»",15,INK),5);
+                    add(b,label("Выберите «Ввести код ПК» и введите код.",15,FAINT),5);
+                    if(!pcHost)add(b,label("Затем запустите трансляцию flowly.",15,FAINT),5);
+                    add(b,button("Отмена",SOFT,INK,()->chooseCable(Cable.APPLE)),18);
+                }
+                status.setText("Проверяем подключение Apple…");cableTimer.start();
+                return;
+            }
             add(a,audio,10);
             add(a,label("На Android откройте «Для разработчиков».",14,FAINT),12);
             add(a,label("Раздел скрыт? Нажмите 7 раз на номер сборки.",14,FAINT),5);
@@ -407,14 +522,14 @@ public final class App extends JFrame {
             var exe=UsbBridge.find(pref.get("adb",""));
             if(exe==null){
                 add(b,label("ADB не найден. Переустановите flowly.",15,FAINT),16);
-                add(b,button("Выбрать adb.exe",SOFT,INK,this::browseAdb),10);
+                add(b,button("Выбрать "+DesktopOS.ADB,SOFT,INK,this::browseAdb),10);
             }else if(!manualCable){
                 add(b,label("ADB готов",18,PURPLE),20);
                 add(b,label("Нажмите «Подключиться по USB» на Android.",14,FAINT),8);
                 add(b,label("Соединение установится автоматически.",14,FAINT),4);
                 add(b,button("Ввести код вручную",SOFT,INK,()->{manualCable=true;home(0);}),20);
                 status.setText("Ищем Android по USB…");
-                cableTimer.setInitialDelay(180);cableTimer.start();
+                cableTimer.start();
             }else{
                 add(b,label("Код с Android",16,INK),16);
                 usbCode.setFont(font(24,true));usbCode.setMargin(new Insets(10,14,10,14));
@@ -444,7 +559,7 @@ public final class App extends JFrame {
     }
     void home(int page){home(page,false);}
     void home(int page,boolean fromFiles){
-        cableTimer.stop();if(medium!=2||page!=0)manualCable=false;
+        cableTimer.stop();if(medium!=2||page!=0){manualCable=false;pcPin="";}
         usbEpoch++;usbBusy=false;usbCode.setText("");
         MotionPane pane=(MotionPane)body;
         if((fromFiles||navStrip.isShowing())&&job==null)pane.rememberPage();else pane.previous=null;
@@ -479,7 +594,7 @@ public final class App extends JFrame {
         JPanel a=card(SOFT),b=card(surface);columns.add(a);columns.add(b);body.add(columns);
         if(!files){connection(a,b);refresh();return;}
         add(a,label("Отправить файл",27,INK),0);
-        add(a,label("С компьютера на телефон",15,FAINT),6);
+        add(a,label("На Android или другой компьютер",15,FAINT),6);
         add(a,new Artwork(true),10);
         add(a,button("Выбрать файл",PURPLE,onPrimary,()->offer(true)),16);
         JLabel address=label("IP   "+ips(),13,FAINT);
@@ -488,7 +603,7 @@ public final class App extends JFrame {
         add(b,label("Введите шесть цифр со второго устройства",15,FAINT),7);
         add(b,pin,16);add(b,ip,9);
         add(b,button("Получить по коду",LIME,INK,this::join),16);
-        add(b,label("Телефон и ПК должны быть в одной сети.",14,FAINT),24);
+        add(b,label("Оба устройства должны быть в одной сети.",14,FAINT),24);
         add(b,label("Сохранение в выбранную папку",14,FAINT),5);
         refresh();
     }
@@ -505,7 +620,7 @@ public final class App extends JFrame {
     }
     void begin(Flow f){
         if(job!=null)return;
-        cableTimer.stop();usbEpoch++;
+        cableTimer.stop();usbEpoch++;pcPin="";
         MotionPane pane=(MotionPane)body;
         if(f.files)pane.rememberPage();else pane.previous=null;
         pane.enter(1);job=f;status.setText("Соединяемся…");body.removeAll();
@@ -548,11 +663,12 @@ public final class App extends JFrame {
         }
     }
     void monitorManager(){
+        if(DesktopOS.MAC){DesktopOS.setupDisplay(this);return;}
         var outputs=DisplayTarget.list();
         if(outputs.isEmpty()){
             Object[] buttons={"Установить драйвер","Параметры дисплея","Закрыть"};
             int action=JOptionPane.showOptionDialog(this,"Нет доступного виртуального дисплея. Проверьте драйвер VDD и режим «Расширить».","Менеджер мониторов",JOptionPane.DEFAULT_OPTION,JOptionPane.INFORMATION_MESSAGE,null,buttons,buttons[1]);
-            if(action==0)Driver.offer(this);
+            if(action==0)DesktopOS.setupDisplay(this);
             if(action==1)displaySettings();
             return;
         }
@@ -580,13 +696,13 @@ public final class App extends JFrame {
         bar.setVisible(true);
         if(!f.host)bar.add(new Expressive.Mascot(1,42));
         if(f.host)bar.add(caption);
-        if(f.pair!=null){remember.setVisible(true);bar.add(remember);}
+        if(f.pair!=null&&!f.link.ios){remember.setVisible(true);bar.add(remember);}
         if(!f.host){
             String[] modes={"Вместить","Заполнить","Растянуть"};
             var fit=button(modes[canvas.sizing],SOFT,INK,()->{});
             fit.setToolTipText("Сменить масштаб. Заполнение обрезает края, растяжение меняет пропорции.");
             fit.addActionListener(e->{canvas.release();canvas.sizing=(canvas.sizing+1)%3;pref.putInt("screenFit",canvas.sizing);fit.setText(modes[canvas.sizing]);canvas.repaint();});
-            bar.add(fit);bar.add(mute);bar.add(button("F11",SOFT,INK,this::maximize));}
+            bar.add(fit);if(!f.link.ios)bar.add(mute);bar.add(button("F11",SOFT,INK,this::maximize));}
         bar.add(button("Отключиться",RED,INK,this::disconnect));
         if(f.host)body.add(bar,BorderLayout.NORTH);
         if(!f.host){body.add(new Expressive.Stage(this,f));control(f);canvas.requestFocusInWindow();}
@@ -600,7 +716,7 @@ public final class App extends JFrame {
             session.add(summary);add(a,session,8);
             add(a,label(f.peer,24,INK),14);
             if(f.extended){
-                add(a,label("Перетащите окно на второй экран или нажмите Win + Shift + →.",16,FAINT),18);
+                add(a,label(DesktopOS.MAC?"Перетащите окно на второй экран.":"Перетащите окно на второй экран или нажмите Win + Shift + →.",16,FAINT),18);
                 add(a,button("Определить монитор",PURPLE,onPrimary,()->identify(f)),12);
                 add(a,button("Расположение экранов",surface,INK,this::displaySettings),12);
             }
@@ -616,7 +732,9 @@ public final class App extends JFrame {
         mute.setText(f.sound?"Без звука":"Включить звук");refresh();
     }
     void control(Flow f){
-        status.setText(f.peer+(f.grant==0?"   ·   Только просмотр":"   ·   Мышь и колесо   ·   Назад — ПКМ   ·   Домой — Home   ·   Стрелки — прокрутка"));
+        status.setText(f.peer+(f.grant==0?"   ·   Только просмотр":f.link.ios?
+            "   ·   Управление iOS   ·   ЛКМ — касание и свайп   ·   Колесо — прокрутка":
+            "   ·   Мышь и колесо   ·   Назад — ПКМ   ·   Домой — Home   ·   Стрелки — прокрутка"));
     }
     static int videoLimit(boolean wired){
         int index=pref.getInt(wired?"usbQuality":"quality",wired?2:1);
@@ -779,8 +897,8 @@ public final class App extends JFrame {
         c.addActionListener(e->{pref.putBoolean(key,c.isSelected());then.run();});return c;
     }
     void displaySettings(){
-        try{Desktop.getDesktop().browse(URI.create("ms-settings:display"));}
-        catch(Exception e){status.setText("Откройте Параметры Windows → Система → Дисплей.");}
+        try{Desktop.getDesktop().browse(URI.create(DesktopOS.SETTINGS));}
+        catch(Exception e){status.setText(DesktopOS.MAC?"Откройте Системные настройки → Дисплеи.":"Откройте Параметры Windows → Система → Дисплей.");}
     }
     void settings(){
         JPanel cols=new JPanel(new GridLayout(1,2,16,0)){public Dimension getPreferredSize(){return new Dimension(Math.max(720,body.getWidth()-28),Math.max(740,super.getPreferredSize().height));}};cols.setOpaque(false);pad(cols,4,24);
@@ -815,6 +933,7 @@ public final class App extends JFrame {
             Net.name=n;pref.put("name",n);discover();status.setText("Имя сохранено");
         }),7);
         add(a,check("near","Показывать устройство в Wi-Fi",true,this::discover),9);
+        if(DesktopOS.MAC)add(a,button("Разрешения macOS",SOFT,INK,()->DesktopOS.privacy(this)),10);
         add(first,a,12);
         add(b,label("Трансляция",25,INK),0);
         add(b,label("Разрешение рабочего стола по Wi-Fi",15,FAINT),14);
@@ -830,11 +949,12 @@ public final class App extends JFrame {
         add(b,label("До 1920 пикселей · повышенный битрейт",13,FAINT),2);
         add(b,check("adaptiveRate","Автобитрейт при перегрузке",true,()->{}),6);
         add(b,check("streamStats","FPS, битрейт и RTT при просмотре",false,()->{}),6);
-        add(b,label("Частота кадров при показе ПК",15,FAINT),12);
+        add(b,label("Частота кадров при показе экрана",15,FAINT),12);
         JComboBox<String> rate=new JComboBox<>(new String[]{"60 кадр/с · Плавно","30 кадр/с · Баланс","20 кадр/с · Экономия","45 кадр/с · Комфорт","90 кадр/с","120 кадр/с"});
         rate.setSelectedIndex(pref.getInt("fps",0));rate.addActionListener(e->pref.putInt("fps",rate.getSelectedIndex()));add(b,rate,5);
-        add(b,check("dxgi","Ускоренный захват DXGI",true,()->{}),10);
-        add(b,label("Для слабого ПК выберите 960 пикселей.",14,FAINT),6);
+        if(!DesktopOS.MAC)add(b,check("dxgi","Ускоренный захват DXGI",true,()->{}),10);
+        else add(b,label("Захват экрана · ScreenCaptureKit",14,FAINT),10);
+        add(b,label("При задержках выберите 960 пикселей.",14,FAINT),6);
         add(b,label("Изменения применятся при новом показе.",14,FAINT),3);
         add(b,audio,12);
         add(b,check("mute","Начинать просмотр без звука",false,()->{}),6);
@@ -846,12 +966,17 @@ public final class App extends JFrame {
         monitorRate.setSelectedIndex(monitorRateIndex());
         monitorRate.addActionListener(e->pref.putInt("monitorRate",monitorRate.getSelectedIndex()));
         add(b,monitorRate,8);
-        add(b,check("detachVdd","Отключать VDD после сеанса",true,()->{}),8);
-        add(b,label("При подключении flowly автоматически",14,FAINT),8);
-        add(b,label("включит режим «Расширить».",14,FAINT),2);
+        if(DesktopOS.MAC){
+            add(b,label("Виртуальный экран создаётся на время",14,FAINT),8);
+            add(b,label("сеанса. Можно выбрать другой дисплей.",14,FAINT),2);
+        }else{
+            add(b,check("detachVdd","Отключать VDD после сеанса",true,()->{}),8);
+            add(b,label("При подключении flowly автоматически",14,FAINT),8);
+            add(b,label("включит режим «Расширить».",14,FAINT),2);
+        }
         add(b,button("Менеджер мониторов",SOFT,INK,this::monitorManager),10);
-        add(b,button("Установить драйвер",PURPLE,onPrimary,()->Driver.offer(this)),10);
-        add(b,button("Сайт Virtual Display Driver ↗",SOFT,INK,()->{
+        if(!DesktopOS.MAC)add(b,button("Установить драйвер",PURPLE,onPrimary,()->DesktopOS.setupDisplay(this)),10);
+        if(!DesktopOS.MAC)add(b,button("Сайт Virtual Display Driver ↗",SOFT,INK,()->{
             try{Desktop.getDesktop().browse(URI.create("https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest"));}
             catch(Exception e){status.setText("Откройте github.com/VirtualDrivers/Virtual-Display-Driver");}
         }),10);
@@ -874,11 +999,11 @@ public final class App extends JFrame {
             if(JOptionPane.showOptionDialog(this,new GlidePane(log),"История трансляций",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Закрыть","Очистить"},null)==1)pref.remove("recent");
         }),8);
         add(first,a,12);b=card(SOFT);
-        add(b,label("Обновления · 2.16.4",21,INK),0);
+        add(b,label("Обновления · "+DesktopOS.VERSION,21,INK),0);
         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
         add(b,label("О программе",20,INK),18);
-        add(b,button("Лицензии и сертификаты",surface,INK,()->About.show(this)),10);
+        add(b,button(DesktopOS.MAC?"Компоненты и лицензии":"Лицензии и сертификаты",surface,INK,()->About.show(this)),10);
         add(first,b,12);first.add(Box.createVerticalGlue());second.add(Box.createVerticalGlue());
     }
     volatile Near near;
@@ -971,8 +1096,13 @@ public final class App extends JFrame {
                 add(nearList,entry,4);continue;
             }
             pref.put("kind."+p.name,p.kind);
-            JButton item=button(p.name,SOFT,INK,()->{
+            JButton item=button(p.name+(p.ios?"  ·  iOS":""),SOFT,INK,()->{
                 int action=tab==0&&role!=0?(role==2?0:1):JOptionPane.showOptionDialog(this,deviceLabel(p.name+"   ·   "+p.ip,p.kind),"Подключение",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Показать мой экран","Запросить экран","Отмена"},null);
+                if(p.ios){
+                    if(action==0)offer(false);
+                    else if(action==1){step(1,1);ip.setText(p.ip);pin.setText("");pin.requestFocusInWindow();status.setText("Введите код трансляции с iOS");}
+                    return;
+                }
                 if(action==0)direct(p,true,"");else if(action==1&&near!=null){near.request(p.ip,()->SwingUtilities.invokeLater(()->{if(job==null)status.setText("Нет ответа. Проверьте видимость устройства или введите код.");}));status.setText("Запрос отправлен");}
             });
             item.setIcon(deviceLabel("",p.kind).getIcon());item.setIconTextGap(10);item.setHorizontalAlignment(SwingConstants.LEFT);item.setToolTipText(p.ip);
@@ -991,18 +1121,19 @@ public final class App extends JFrame {
         if(job!=null||pendingUpdate==null)return;
         Release release=pendingUpdate;File installer=pendingInstaller;
         pendingUpdate=null;pendingInstaller=null;
-        if(JOptionPane.showConfirmDialog(this,"Установить flowly "+release.version+"? Приложение закроется.","Обновление",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION)return;
+        String prompt=DesktopOS.MAC?"Показать архив flowly "+release.version+" в Finder?\nЗакройте flowly и замените приложение в «Программах».":"Установить flowly "+release.version+"? Приложение закроется.";
+        if(JOptionPane.showConfirmDialog(this,prompt,"Обновление",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION)return;
         if(job!=null){pendingUpdate=release;pendingInstaller=installer;return;}
-        status.setText("Проверяем установщик…");
+        status.setText("Проверяем обновление…");
         work(()->{
             try{
                 if(!release.verified(installer))throw new IOException();
                 SwingUtilities.invokeLater(()->{
                     if(job!=null){pendingUpdate=release;pendingInstaller=installer;return;}
-                    try{new ProcessBuilder(installer.getAbsolutePath()).directory(installer.getParentFile()).start();System.exit(0);}
-                    catch(IOException e){status.setText("Не удалось запустить установщик");}
+                    try{DesktopOS.install(installer);status.setText("Архив обновления открыт в Finder");}
+                    catch(IOException e){status.setText(DesktopOS.MAC?"Не удалось открыть Finder":"Не удалось запустить установщик");}
                 });
-            }catch(Exception e){SwingUtilities.invokeLater(()->status.setText("Проверка установщика не прошла. Скачайте обновление заново."));}
+            }catch(Exception e){SwingUtilities.invokeLater(()->status.setText("Проверка не прошла. Скачайте обновление заново."));}
         });
     }
     void update(boolean manual){
@@ -1011,7 +1142,7 @@ public final class App extends JFrame {
         updating=true;if(manual)status.setText("Проверяем GitHub…");
         work(()->{
             try{
-                Release r=Release.latest(true);
+                Release r=DesktopOS.latest();
                 if(r==null){
                     SwingUtilities.invokeLater(()->{
                         nextUpdate=System.currentTimeMillis()+3600000;
@@ -1077,6 +1208,6 @@ public final class App extends JFrame {
         appearance();UIManager.put("Button.arc",44);UIManager.put("Component.arc",22);
         UIManager.put("TextComponent.arc",22);UIManager.put("Component.focusWidth",1);
         UIManager.put("Component.focusColor",PURPLE);UIManager.put("defaultFont",font(15,false));
-        SwingUtilities.invokeLater(App::new);
+        SwingUtilities.invokeLater(()->new App().open());
     }
 }

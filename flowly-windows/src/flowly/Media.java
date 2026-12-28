@@ -14,7 +14,8 @@ final class Media {
     volatile Process decoder;
     volatile OutputStream feed;
     final boolean fast=App.pref.getBoolean("fast",true);
-    java.util.concurrent.ArrayBlockingQueue<byte[]> pending;
+    record Encoded(byte[] bytes,int turns){}
+    java.util.concurrent.ArrayBlockingQueue<Encoded> pending;
     boolean recovering;
     long lastSync;
     static final byte[] AUD={0,0,0,1,9,(byte)240};
@@ -22,7 +23,7 @@ final class Media {
     int width,height;
     Media(Flow flow){f=flow;}
     Process run(String... args)throws IOException{
-        ArrayList<String> cmd=new ArrayList<>(Arrays.asList(Path.of("ffmpeg.exe").toAbsolutePath().toString(),"-hide_banner","-loglevel","error","-nostdin"));
+        ArrayList<String> cmd=new ArrayList<>(Arrays.asList(Path.of(DesktopOS.FFMPEG).toAbsolutePath().toString(),"-hide_banner","-loglevel","error","-nostdin"));
         cmd.addAll(Arrays.asList(args));
         Process p=new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         f.process=p;
@@ -50,6 +51,7 @@ final class Media {
         final int outW=(int)Math.round(w*scale),outH=(int)Math.round(h*scale);
         Process p=run("-filter_threads","2","-probesize","32","-analyzeduration","0","-flags","low_delay","-thread_type","slice","-threads","2","-f","h264","-blocksize","4096","-i","pipe:0","-an","-vf","scale="+outW+":"+outH+":flags=fast_bilinear","-pix_fmt","bgr24","-fps_mode","passthrough","-threads","1","-flush_packets","1","-f","rawvideo","pipe:1");
         decoder=p;feed=new BufferedOutputStream(p.getOutputStream(),65536);
+        var orientation=new java.util.concurrent.atomic.AtomicInteger();
         work(()->{
             try(InputStream video=p.getInputStream()){
                 BufferedImage[] frames=new BufferedImage[3];
@@ -64,7 +66,7 @@ final class Media {
                         offset+=bytes;
                     }
                     if(offset<b.length)break;
-                    if(decoder==p&&!f.closed)f.ui.canvas.present(f,img);
+                    if(decoder==p&&!f.closed)f.ui.canvas.present(f,img,orientation.get());
                 }
             }catch(Exception ignored){}
             if(!f.closed&&decoder==p)f.stop("Не удалось декодировать видео");
@@ -72,14 +74,15 @@ final class Media {
         OutputStream sink=feed;
         annex(sink,sps);annex(sink,pps);sink.flush();
         recovering=false;
-        var queue=new java.util.concurrent.ArrayBlockingQueue<byte[]>(fast?3:12);
+        var queue=new java.util.concurrent.ArrayBlockingQueue<Encoded>(fast?3:12);
         pending=queue;
         work(()->{
             try{
                 while(!f.closed&&decoder==p){
-                    byte[] data=queue.poll(250,java.util.concurrent.TimeUnit.MILLISECONDS);
+                    Encoded data=queue.poll(250,java.util.concurrent.TimeUnit.MILLISECONDS);
                     if(data==null)continue;
-                    annex(sink,data);
+                    orientation.set(data.turns());
+                    annex(sink,data.bytes());
                     // Delimit this access unit even when Android stops producing frames.
                     sink.write(AUD);sink.flush();
                 }
@@ -126,7 +129,8 @@ final class Media {
                 if(f.link.resumeVideo&&(lastSync==0||now-lastSync>400000000L)){lastSync=now;f.link.signal(Link.SHOW);}
                 continue;
             }
-            recovering=false;pending.offer(data);
+            recovering=false;
+            pending.offer(new Encoded(data,f.link.fastIos?(flags>>>8)&3:0));
         }
     }
     final GraphicsDevice primary=GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice();
@@ -146,7 +150,8 @@ final class Media {
         double ratio=Math.min(Math.sqrt(2304000.0/sw/sh),Math.min(1,limit/(double)Math.max(sw,sh)));
         width=Math.max(32,(int)(sw*ratio)/2*2);height=Math.max(32,(int)(sh*ratio)/2*2);
         target=f.extended&&App.monitorFPS()>0?App.monitorFPS():new int[]{60,30,20,45,90,120}[App.pref.getInt("fps",0)];
-        if(f.sound)work(()->Loopback.capture(f));
+        if(f.link.ios)target=Math.min(target,f.wired?60:30);
+        if(f.sound)DesktopFrames.sound(f);
         if(f.adaptive){
             f.lastPaint=System.nanoTime();
             f.link.desktopStart(width,height);
@@ -159,13 +164,13 @@ final class Media {
         }
         try{
             boolean single=GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices().length==1;
-            if(!f.compatibility&&!f.extended&&single&&App.pref.getBoolean("dxgi",true)){
+            if(!DesktopOS.MAC&&!f.compatibility&&!f.extended&&single&&App.pref.getBoolean("dxgi",true)){
                 try{capturePipe(true,false,sw,sh);}catch(IOException e){if(shown||f.closed)throw e;}
             }
-            if(f.extended&&f.display!=null&&!f.closed&&!f.compatibility){
+            if((DesktopOS.MAC||f.extended&&f.display!=null)&&!f.closed&&!f.compatibility){
                 try{capturePipe(false,true,sw,sh);}catch(IOException e){if(shown||f.closed)throw e;}
             }
-            if(!shown&&!f.closed&&!f.compatibility)capturePipe(false,false,sw,sh);
+            if(!DesktopOS.MAC&&!shown&&!f.closed&&!f.compatibility)capturePipe(false,false,sw,sh);
         }catch(IOException ex){if(!f.adaptive||f.closed)throw ex;}
         if(f.adaptive&&!f.closed){
             f.compatibility=true;
@@ -173,7 +178,7 @@ final class Media {
             catch(IOException|RuntimeException|LinkageError failure){
                 if(!f.closed){
                     try{f.link.signal(Link.VIDEO_ERROR);}catch(IOException ignored){}
-                    f.stop("Не удалось получить изображение. Проверьте дисплей и разблокируйте Windows.");
+                    f.stop("Не удалось получить изображение. "+DesktopOS.CAPTURE_FAILURE);
                 }
             }
         }
@@ -182,7 +187,7 @@ final class Media {
     void compatible(int sw,int sh)throws Exception{
         f.status("Совместимый режим  ·  "+width+" × "+height);
         validateDisplay();
-        if(f.display!=null){
+        if(DesktopOS.MAC||f.display!=null){
             try{capturePipe(false,true,sw,sh,true);}catch(IOException ignored){}
             if(f.closed)return;
         }
@@ -202,47 +207,6 @@ final class Media {
             }
         }
     }
-    // Use a frame-sized local pipe instead of the small default process stdin.
-    // Bind to the actual encoder PID before sending any screen data.
-    interface Pipes extends com.sun.jna.win32.StdCallLibrary {
-        com.sun.jna.Pointer CreateNamedPipeW(com.sun.jna.WString name,int access,int mode,int count,int out,int in,int timeout,com.sun.jna.Pointer sa);
-        int ConnectNamedPipe(com.sun.jna.Pointer h,com.sun.jna.Pointer overlap);
-        int GetNamedPipeClientProcessId(com.sun.jna.Pointer h,int[] pid);
-        int SetNamedPipeHandleState(com.sun.jna.Pointer h,int[] mode,com.sun.jna.Pointer count,com.sun.jna.Pointer timeout);
-        int WriteFile(com.sun.jna.Pointer h,com.sun.jna.Pointer buf,int size,int[] written,com.sun.jna.Pointer overlap);
-        int CloseHandle(com.sun.jna.Pointer h);
-    }
-    void feedDisplay(Process p,Rectangle area,Pipes api,com.sun.jna.Pointer pipe,boolean jpeg){
-        try(DesktopFrames grab=new DesktopFrames(f.display,area.width,area.height,width,height)){
-            int[] n={0};
-            long end=System.nanoTime()+3000000000L;
-            api.ConnectNamedPipe(pipe,null);
-            while(api.GetNamedPipeClientProcessId(pipe,n)==0||n[0]==0){
-                int error=com.sun.jna.Native.getLastError();
-
-                if(System.nanoTime()>end||!p.isAlive())throw new IOException("Encoder unavailable "+error);
-                Thread.sleep(5);
-            }
-            if(api.GetNamedPipeClientProcessId(pipe,n)==0||n[0]!=p.pid()||
-                    api.SetNamedPipeHandleState(pipe,new int[]{0},null,null)==0)throw new IOException("Encoder mismatch");
-            long step=1000000000L/target;
-            long deadline=System.nanoTime(),read=0;
-            int size=width*height*4,count=0;
-            while(!f.closed&&(jpeg||!f.compatibility)&&p.isAlive()){
-                if(f.paused){Thread.sleep(50);deadline=System.nanoTime();continue;}
-                long start=System.nanoTime();
-                var bits=grab.raw(f.pointer!=null&&f.pointer.inkVisible()?null:area);
-                read+=System.nanoTime()-start;
-                if(++count==120)System.out.println("VDD capture ms "+read/120e6);
-                if(api.WriteFile(pipe,bits,size,n,null)==0||n[0]!=size)throw new IOException("Frame write");
-                deadline+=step;
-                long left=deadline-System.nanoTime();
-                if(left>0)java.util.concurrent.locks.LockSupport.parkNanos(left);
-                else if(left < -step)deadline=System.nanoTime();
-            }
-        }catch(Exception|LinkageError failed){if(!f.closed&&!f.compatibility)System.err.println(failed);p.destroyForcibly();}
-        finally{api.CloseHandle(pipe);}
-    }
     void capturePipe(boolean gpu,boolean raw,int sw,int sh)throws Exception{
         // Each encoder starts with an IDR and inline SPS/PPS at the same size.
         // Keep the receiver, input grant and virtual display alive across changes.
@@ -257,9 +221,9 @@ final class Media {
         Rectangle area=f.display==null?new Rectangle(0,0,sw,sh):f.display.area;
         String scale=(width==sw&&height==sh?"":"scale="+width+":"+height+":flags="+(f.wired?"bicubic,":"fast_bilinear,"))+"format=yuv420p";
         ArrayList<String> cmd=new ArrayList<>();
-        String path="\\\\.\\pipe\\flowly-"+UUID.randomUUID();
+        String path=DesktopOS.MAC?"pipe:0":"file:\\\\.\\pipe\\flowly-"+UUID.randomUUID();
         if(raw)Collections.addAll(cmd,"-filter_threads","2","-f","rawvideo","-pixel_format","bgra","-video_size",width+"x"+height,
-            "-framerate",""+target,"-i","file:"+path,"-vf",jpeg?"format=yuvj420p":"format=yuv420p");
+            "-framerate",""+target,"-i",path,"-vf",jpeg?"format=yuvj420p":"format=yuv420p");
         else if(gpu)Collections.addAll(cmd,"-filter_complex_threads","2","-filter_complex",
             "ddagrab=output_idx=0:framerate="+target+":draw_mouse=1,hwdownload,format=bgra,"+scale);
         else Collections.addAll(cmd,"-filter_threads","2","-thread_queue_size","2","-probesize","32","-analyzeduration","0","-f","gdigrab","-framerate",""+target,"-draw_mouse","1",
@@ -269,6 +233,10 @@ final class Media {
         String peak=f.wired?(width>1500?(target>60?"64M":"42M"):(target>60?"36M":"24M")):
             target>60?(width>1500?"18M":"12M"):(width>1500?"11M":"7M");
         String budget=f.wired?(width>1500?"9M":"5M"):f.extended?"750k":"2M";
+        if(f.link.ios&&!f.wired){
+            peak=width<=960?"4M":width<=1280?"6M":"8M";
+            budget=width<=960?"650k":"1M";
+        }
         boolean sharp=f.wired&&App.pref.getBoolean("sharpUsb",false);
         if(sharp){
             peak=target>60?"96M":"72M";budget="15M";
@@ -276,19 +244,18 @@ final class Media {
         int percent=this.budget.percent();
         int maxMbps=Integer.parseInt(peak.substring(0,peak.length()-1));
         peak=Math.max(2,maxMbps*percent/100)+"M";
+        if(f.link.fastIos&&!f.wired){
+            int kbps=Math.max(600,(width<=640?1550:width<=960?2850:width<=1280?4250:6200)*percent/100);
+            peak=kbps+"k";budget=Math.max(160,kbps/6)+"k";
+        }
         int crf=(sharp?13:f.wired?17:target>=45?25:23)+(100-percent)/9;
         if(jpeg)Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","mjpeg","-threads","2","-q:v",f.wired?"3":"6","-pix_fmt","yuvj420p","-flush_packets","1","-f","mjpeg","pipe:1");
         else Collections.addAll(cmd,"-an","-fps_mode","passthrough","-c:v","libx264","-profile:v","baseline",
             "-threads","4","-preset","ultrafast","-tune","zerolatency","-crf",""+crf,"-maxrate",peak,"-bufsize",budget,
             "-x264-params","aud=1:repeat-headers=1:keyint="+Math.max(10,target/2)+":scenecut=0:bframes=0",
             "-flush_packets","1","-f","h264","pipe:1");
-        Pipes api=raw?com.sun.jna.Native.load("kernel32",Pipes.class):null;
-        var pipe=raw?api.CreateNamedPipeW(new com.sun.jna.WString(path),0x80002,9,1,width*height*4,0,0,null):null;
-        if(raw&&com.sun.jna.Pointer.nativeValue(pipe)==-1)throw new IOException("CreateNamedPipe");
-        Process p;
-        try{p=run(cmd.toArray(String[]::new));}
-        catch(IOException e){if(raw)api.CloseHandle(pipe);throw e;}
-        if(raw)work(()->feedDisplay(p,area,api,pipe,jpeg));
+        String[] args=cmd.toArray(String[]::new);
+        Process p=raw?DesktopFrames.launch(this,area,path,args,jpeg):run(args);
         if(jpeg){
             try(InputStream stream=new BufferedInputStream(p.getInputStream(),65536)){
                 byte[] jpg=new byte[Link.MAX_FRAME];
@@ -357,7 +324,7 @@ final class Media {
         if(needKey&&!key)return;
         // Never feed P slices if the decoder has missed their reference frame.
         long writeStart=System.nanoTime();
-        boolean missed=!f.link.readyVideo(key?95:38);
+        boolean missed=!f.link.readyVideo(f.link.fastIos?(key?140:55):(key?95:38));
         needKey=missed;
         if(!missed)f.link.frame(a,n,writeStart/1000,key?1:0);
         if(adaptiveRate&&writeStart>tuneAfter&&budget.sample(writeStart,missed))retune=true;
@@ -367,7 +334,7 @@ final class Media {
             long fps=Math.round(frames*1e9/(now-sample));sample=now;frames=0;
             DesktopPointer active=f.pointer;
             String control=f.controlApproved?(active==null?"Управление включено":active.controlStatus()):"Только показ";
-            f.status((dxgi?"DXGI":"GDI")+"   ·   "+width+" × "+height+"   ·   "+fps+" / "+target+" кадр/с   ·   "+(adaptiveRate?"Авто "+budget.percent()+"%   ·   ":"")+control);
+            f.status((DesktopOS.MAC?"Mac":dxgi?"DXGI":"GDI")+"   ·   "+width+" × "+height+"   ·   "+fps+" / "+target+" кадр/с   ·   "+(adaptiveRate?"Авто "+budget.percent()+"%   ·   ":"")+control);
         }
     }
 }

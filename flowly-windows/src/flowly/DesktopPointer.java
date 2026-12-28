@@ -58,17 +58,45 @@ final class DesktopPointer {
         robot.keyPress(modifier);
         try{robot.keyPress(key);robot.keyRelease(key);}finally{robot.keyRelease(modifier);}
     }
+    private void zoom(int units){
+        if(DesktopOS.MAC){
+            for(int i=0;i<Math.abs(units);i++)chord(KeyEvent.VK_META,units>0?KeyEvent.VK_EQUALS:KeyEvent.VK_MINUS);
+        }else{
+            robot.keyPress(KeyEvent.VK_CONTROL);
+            try{robot.mouseWheel(-units);}finally{robot.keyRelease(KeyEvent.VK_CONTROL);}
+        }
+    }
     synchronized void apply(Touch e){
         if(!owner.controlApproved||owner.closed||owner.paused||e.grant!=owner.grant||owner.pointer!=this)return;
         if(owner.display!=null&&!owner.display.canStream()){reset();return;}
         long now=System.nanoTime();last=now;
         if(e.kind==Touch.CANCEL||e.kind==Touch.HOME||e.kind==Touch.BACK){
             reset();
-            if(e.kind==Touch.HOME)chord(KeyEvent.VK_WINDOWS,KeyEvent.VK_D);
+            if(e.kind==Touch.HOME){
+                if(DesktopOS.MAC){robot.keyPress(KeyEvent.VK_F11);robot.keyRelease(KeyEvent.VK_F11);}
+                else chord(KeyEvent.VK_WINDOWS,KeyEvent.VK_D);
+            }
             if(e.kind==Touch.BACK){robot.keyPress(KeyEvent.VK_ESCAPE);robot.keyRelease(KeyEvent.VK_ESCAPE);}
             return;
         }
         int px=x(e.xy[0]),py=y(e.xy[1]);
+        if(e.trackpad()){
+            if(!owner.link.fastIos)return;
+            if(e.kind==Touch.DRAG_MOVE||e.kind==Touch.DRAG_END){
+                if(down&&drag)move(px,py);
+                if(e.kind==Touch.DRAG_END)reset();
+                return;
+            }
+            reset();move(px,py);
+            switch(e.kind){
+                case Touch.CLICK -> click(left);
+                case Touch.RIGHT_CLICK -> click(right);
+                case Touch.DRAG_START -> {robot.mousePress(left);down=drag=true;}
+                case Touch.WHEEL -> robot.mouseWheel(5-e.duration);
+                case Touch.ZOOM -> zoom(e.duration-5);
+            }
+            return;
+        }
         if(e.pen()){
             if(!owner.link.penInput||(!owner.link.inkV2&&e.kind>=Touch.PEN_HOVER)||now<retryAt)return;
             try{
@@ -77,19 +105,19 @@ final class DesktopPointer {
                     if(pen==null)pen=new InkPen();
                 }
                 if(pen!=null){
-                    // Robot uses Java user units. Windows Ink requires the unscaled capture rectangle.
+                    // The platform pen implementation uses the capture coordinate space.
                     pen.sample(e,pixels.x+Math.round(e.xy[0]*(pixels.width-1)),
                                  pixels.y+Math.round(e.xy[1]*(pixels.height-1)));
                     inkUntil=pen.inRange?now+1400000000L:0;
                     if(pen.inRange){
-                        inkStatus=pen.contact?"Windows Ink · "+Math.round((e.duration&~Touch.ERASER)*100f/1024)+"%":"Windows Ink · Наведение";
+                        inkStatus=DesktopOS.PEN+" · "+(pen.contact?Math.round((e.duration&~Touch.ERASER)*100f/1024)+"%":"Наведение");
                         inkStatusUntil=now+1800000000L;
                     }
                 }
             }catch(RuntimeException|LinkageError failure){
                 if(pen!=null){pen.close();pen=null;}
                 inkUntil=0;retryAt=now+250000000L;
-                inkStatus="Windows Ink · "+failure.getMessage();
+                inkStatus=DesktopOS.PEN+" · "+failure.getMessage();
                 inkStatusUntil=now+6000000000L;
                 owner.status(inkStatus);
             }
@@ -125,8 +153,7 @@ final class DesktopPointer {
             int units=(int)((mode==2?zoom:scroll)/(mode==2?38:29));
             units=Math.max(-4,Math.min(4,units));if(units==0)return;
             if(mode==2){
-                robot.keyPress(KeyEvent.VK_CONTROL);
-                try{robot.mouseWheel(-units);}finally{robot.keyRelease(KeyEvent.VK_CONTROL);}
+                zoom(units);
                 span+=units*38;
             }else{robot.mouseWheel(-units);centerY+=units*29;}
             return;

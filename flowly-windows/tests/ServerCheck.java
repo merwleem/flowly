@@ -39,7 +39,7 @@ public class ServerCheck {
   InetAddress local=Net.adapters().stream().map(InterfaceAddress::getAddress).findFirst().orElseThrow();
   SwingUtilities.invokeAndWait(()->{
    App.pref.putBoolean("updates",false);App.pref.putBoolean("motion",true);App.pref.put("vddOutput","obsolete-device");App.pref.put("bunnyTour","2.16.4");App.pref.putBoolean("near",false);
-   App.appearance();app=new App();app.audio.setSelected(false);
+   App.appearance();app=new App();app.open();app.audio.setSelected(false);
    f=new Flow(app,true,false,null,"","",null,null,null);app.begin(f);
    new javax.swing.Timer(160,e->{
     if(!f.extended||!f.peer.equals("TabletTest")||!local.equals(f.socket.getInetAddress()))return;

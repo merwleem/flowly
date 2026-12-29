@@ -207,6 +207,9 @@ final class DisplayTarget implements AutoCloseable {
         return choices;
     }
     WString name(){return output.name;}
+    static int preferredHz(int width,int fps){
+        return width>0&&width<=960?60:fps>60?240:fps==60?144:60;
+    }
     static synchronized DisplayTarget open(int width,int height)throws IOException {
         return open(width,height,false);
     }
@@ -218,7 +221,10 @@ final class DisplayTarget implements AutoCloseable {
             if(attempt>0){
                 try{Thread.sleep(350L*attempt);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
             }
-            try{return connect(width,height,woke,wired);}catch(IOException e){
+            // A driver can advertise a mode but reject it on activation. Retry
+            // against the registry mode without changing the streamed size.
+            boolean nativeRetry=attempt==2&&width>0&&width<=960&&failure!=null&&ENABLE.equals(failure.getMessage());
+            try{return connect(nativeRetry?0:width,nativeRetry?0:height,woke,wired);}catch(IOException e){
                 if(!ENABLE.equals(e.getMessage())&&!SETUP.equals(e.getMessage()))throw e;
                 failure=e;
             }
@@ -250,7 +256,7 @@ final class DisplayTarget implements AutoCloseable {
         Rectangle target=choice.bounds;
         boolean optimize=width>0&&height>0;
         int hz=0;
-        int preferred=App.monitorFPS()>60?240:App.monitorFPS()==60?144:60;
+        int preferred=preferredHz(width,App.monitorFPS());
         if(!choice.attached||optimize){
             Rectangle r=b.mode(choice.name,REGISTRY);
             if(width>0&&height>0){
@@ -397,7 +403,7 @@ final class DisplayTarget implements AutoCloseable {
         if(closed)return false;
         Buffers b=buffers.get();
         Output now=b.output(output.index);
-        if(!started&&!output.matches(now)){
+        if(!output.matches(now)){
             now=b.find(output);
             if(now!=null)output=now;
         }
@@ -408,9 +414,12 @@ final class DisplayTarget implements AutoCloseable {
     boolean canStream(){
         if(closed)return false;
         Buffers b=buffers.get();
-        if(!b.device(null,output.index)||(b.dd.getInt(324)&(PRIMARY|ATTACHED|MIRROR_DRIVER))!=ATTACHED)return false;
-        return output.name.toString().equals(b.dd.getWideString(4))&&output.key.equals(b.dd.getWideString(584))
-                &&(b.virtual()||valid())&&area.equals(b.mode(output.name,CURRENT));
+        // Windows sometimes reorders adapter indices just after Extend.
+        // Rebind only to the same named VDD with the same device key and bounds.
+        if(!b.device(null,output.index)||!output.name.toString().equals(b.dd.getWideString(4))
+                ||!output.key.equals(b.dd.getWideString(584)))return valid()&&activeTarget()!=null;
+        if((b.dd.getInt(324)&(PRIMARY|ATTACHED|MIRROR_DRIVER))!=ATTACHED)return false;
+        return (b.virtual()||valid())&&area.equals(b.mode(output.name,CURRENT));
     }
     void move(int x,int y){
         if(!area.contains(x,y)||win.SetPhysicalCursorPos(x,y)==0)

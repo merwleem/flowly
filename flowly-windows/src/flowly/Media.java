@@ -187,7 +187,11 @@ final class Media {
     void compatible(int sw,int sh)throws Exception{
         f.status("Совместимый режим  ·  "+width+" × "+height);
         validateDisplay();
-        if(DesktopOS.MAC||f.display!=null){
+        // Legacy iPads request JPEG up front. Avoid launching a second
+        // encoder and a named pipe for a small, view-only display.
+        boolean light=!DesktopOS.MAC&&f.extended&&f.display!=null&&f.link.ios&&f.clientWidth<=960;
+        if(light)target=Math.min(target,f.wired?20:15);
+        if(!light&&(DesktopOS.MAC||f.display!=null)){
             try{capturePipe(false,true,sw,sh,true);}catch(IOException ignored){}
             if(f.closed)return;
         }

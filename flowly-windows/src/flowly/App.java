@@ -563,7 +563,7 @@ public final class App extends JFrame {
         usbEpoch++;usbBusy=false;usbCode.setText("");
         MotionPane pane=(MotionPane)body;
         if((fromFiles||navStrip.isShowing())&&job==null)pane.rememberPage();else pane.previous=null;
-        pane.enter(!fromFiles&&page>=tab?1:-1);nearList=null;tab=page;if((medium==2&&page==0)||near==null)discover();body.removeAll();pin.setText("");
+        pane.enter(!fromFiles&&page>=tab?1:-1);nearList=null;tab=page;if(near==null)discover();body.removeAll();pin.setText("");
         JPanel top=new JPanel(new BorderLayout());top.setOpaque(false);pad(top,14,24);
         brand=label(" flowly",25,INK);
         brand.setToolTipText("Показать подсказки");
@@ -763,6 +763,15 @@ public final class App extends JFrame {
     }
     void remember(){
         if(job==null||job.pair==null)return;
+        if(!DesktopOS.MAC && pref.getBoolean("trustedControl",true)){
+            Flow active=job;
+            if(JOptionPane.showConfirmDialog(this,new Object[]{deviceLabel(active.peer,active.link.peerType),
+                    "При взаимном доверии это устройство сможет запрашивать экран",
+                    "и управлять всем ПК без подтверждения, пока включено ожидание.",
+                    "Изменить это можно в разделе «Доверенные устройства»."},
+                    "Доверять устройству?",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION ||
+                    job!=active || active.closed || active.pair==null)return;
+        }
         try{job.pair.save();job.pair=null;remember.setVisible(false);
             status.setText("Сохранено. Включите доверие и на втором устройстве.");
             if(!listening&&pref.getBoolean("listen",true))startStandby();}
@@ -801,7 +810,12 @@ public final class App extends JFrame {
         if(near!=null)nearby(page,138);add(page,label("Доверенные устройства",26,INK),15);
         add(page,label("При первом подключении нажмите «Доверять» на ПК и телефоне.",15,FAINT),7);
         add(page,button(listening?"Прекратить ожидание":"Ждать приглашения",listening?LIME:SOFT,INK,this::standby),16);
-        add(page,label("Ожидание работает, пока приложение открыто. Для показа ПК потребуется ваше согласие.",14,FAINT),8);
+        add(page,label("Ожидание работает, пока flowly открыто.",14,FAINT),8);
+        if(!DesktopOS.MAC){
+            add(page,check("trustedControl","Показ и управление без подтверждения",true,()->{}),12);
+            add(page,label("Только для взаимно доверенных устройств в локальной сети.",14,FAINT),5);
+            add(page,label("Они смогут видеть экран и управлять всем ПК.",14,FAINT),3);
+        }
         for(Device entry:Net.devices()){
             Device d=route(entry);
             JPanel savedDevice=card(SOFT);
@@ -1002,6 +1016,7 @@ public final class App extends JFrame {
         add(b,label("Обновления · "+DesktopOS.VERSION,21,INK),0);
         add(b,check("updates","Скачивать обновления с GitHub",true,()->{}),8);
         add(b,button("Проверить обновления",PURPLE,onPrimary,()->update(true)),10);
+        add(b,button("Журнал сбоев · .txt",surface,INK,()->Diagnostics.show(this)),10);
         add(b,label("О программе",20,INK),18);
         add(b,button(DesktopOS.MAC?"Компоненты и лицензии":"Лицензии и сертификаты",surface,INK,()->About.show(this)),10);
         add(first,b,12);first.add(Box.createVerticalGlue());second.add(Box.createVerticalGlue());
@@ -1011,21 +1026,25 @@ public final class App extends JFrame {
     boolean asking,updating;
     void discover(){
         if(near!=null)near.close();near=null;
-        if((medium==2&&tab==0)||!pref.getBoolean("near",true))return;
+        if(!pref.getBoolean("near",true))return;
         near=new Near(Net.id(),Net.name,"pc",new Near.Events(){
             public void changed(){SwingUtilities.invokeLater(()->renderNear());}
             public void trusted(DatagramPacket packet){
                 DatagramSocket active=listener;
                 if(active!=null&&!active.isClosed())trustedRequest(active,packet);
             }
+            public void signed(DatagramPacket packet,CompletableFuture<byte[]> reply){
+                DatagramSocket active=listener;
+                if(active!=null&&!active.isClosed()&&near!=null&&near.events==this)trustedRequest(active,packet,reply);
+            }
             public void invite(Near.Peer p,String key,Runnable shown){SwingUtilities.invokeLater(()->{
-                if(near==null||near.events!=this||job!=null||asking||(medium==2&&tab==0))return;
+                if(near==null||near.events!=this||job!=null||asking)return;
                 if((getExtendedState()&ICONIFIED)!=0)setExtendedState(getExtendedState()&~ICONIFIED);
                 setVisible(true);toFront();
                 asking=true;boolean host=key.equals("R");
                 boolean ok;
                 try{ok=invitation(p,host,shown);}finally{asking=false;}
-                if(ok)direct(p,host,key);
+                if(ok&&near!=null&&near.events==this)direct(p,host,key);
             });}
         });
     }
@@ -1055,7 +1074,9 @@ public final class App extends JFrame {
         return ok[0];
     }
     void direct(Near.Peer p,boolean host,String key){
-        if(job==null&&near!=null)begin(new Flow(this,host,false,null,host?Near.token():key,p.ip,null,null,null));
+        if(job!=null||near==null)return;
+        medium=1;role=host?2:1;tab=0;
+        begin(new Flow(this,host,false,null,host?Near.token():key,p.ip,null,null,null));
     }
     JLabel deviceLabel(String n,String k){
         JLabel l=label(n,16,INK);l.setIconTextGap(10);
@@ -1093,7 +1114,15 @@ public final class App extends JFrame {
                 });
                 entry.setIcon(deviceLabel("",known.kind()).getIcon());entry.setIconTextGap(10);
                 entry.setHorizontalAlignment(SwingConstants.LEFT);entry.setToolTipText(p.ip);
-                add(nearList,entry,4);continue;
+                add(nearList,entry,4);
+                if(tab==0&&role!=0)add(nearList,button("Подключиться с подтверждением",SOFT,INK,()->{
+                    if(role==2)direct(p,true,"");
+                    else if(near!=null){
+                        status.setText("Запрос отправлен");
+                        near.request(p.ip,()->SwingUtilities.invokeLater(()->{if(job==null)status.setText("Нет ответа от устройства");}));
+                    }
+                }),4);
+                continue;
             }
             pref.put("kind."+p.name,p.kind);
             JButton item=button(p.name+(p.ios?"  ·  iOS":""),SOFT,INK,()->{
@@ -1103,7 +1132,7 @@ public final class App extends JFrame {
                     else if(action==1){step(1,1);ip.setText(p.ip);pin.setText("");pin.requestFocusInWindow();status.setText("Введите код трансляции с iOS");}
                     return;
                 }
-                if(action==0)direct(p,true,"");else if(action==1&&near!=null){near.request(p.ip,()->SwingUtilities.invokeLater(()->{if(job==null)status.setText("Нет ответа. Проверьте видимость устройства или введите код.");}));status.setText("Запрос отправлен");}
+                if(action==0)direct(p,true,"");else if(action==1&&near!=null){near.request(p.ip,()->SwingUtilities.invokeLater(()->{if(job==null)status.setText("Запрос показан на другом устройстве. Ждём ответа.");}),()->SwingUtilities.invokeLater(()->{if(job==null)status.setText("Нет ответа. Проверьте видимость устройства или введите код.");}));status.setText("Запрос отправлен");}
             });
             item.setIcon(deviceLabel("",p.kind).getIcon());item.setIconTextGap(10);item.setHorizontalAlignment(SwingConstants.LEFT);item.setToolTipText(p.ip);
             add(nearList,item,4);
@@ -1171,7 +1200,8 @@ public final class App extends JFrame {
         if(listening){listening=false;close(listener);}else startStandby();
         home(2);
     }
-    synchronized void trustedRequest(DatagramSocket sock,DatagramPacket packet){
+    void trustedRequest(DatagramSocket sock,DatagramPacket packet){trustedRequest(sock,packet,null);}
+    synchronized void trustedRequest(DatagramSocket sock,DatagramPacket packet,CompletableFuture<byte[]> reply){
         try{
             if(job!=null||packet.getLength()!=60||!local(packet.getAddress()))return;
             byte[] data=packet.getData();
@@ -1183,8 +1213,12 @@ public final class App extends JFrame {
                 seen.put(dev.file(),when);
                 SwingUtilities.invokeLater(()->{
                     if(job!=null||listener!=sock||sock.isClosed()||!Files.exists(dev.file()))return;
-                    setState(NORMAL);toFront();
-                    begin(new Flow(this,kind==REQUEST,false,null,"","",dev,nonce,(InetSocketAddress)packet.getSocketAddress()));
+                    setState(NORMAL);setVisible(true);toFront();
+                    medium=1;role=kind==REQUEST?2:1;tab=0;
+                    Flow f=new Flow(this,kind==REQUEST,false,null,"","",dev,nonce,(InetSocketAddress)packet.getSocketAddress());
+                    f.directReply=reply;
+                    begin(f);
+                    if(kind==SEND&&reply!=null)reply.complete(new byte[]{1});
                 });
                 break;
             }
@@ -1205,6 +1239,7 @@ public final class App extends JFrame {
         });
     }
     public static void main(String[] args){
+        Diagnostics.install();
         appearance();UIManager.put("Button.arc",44);UIManager.put("Component.arc",22);
         UIManager.put("TextComponent.arc",22);UIManager.put("Component.focusWidth",1);
         UIManager.put("Component.focusColor",PURPLE);UIManager.put("defaultFont",font(15,false));

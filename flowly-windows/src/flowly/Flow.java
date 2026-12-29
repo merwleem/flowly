@@ -20,6 +20,13 @@ final class Flow {
     final Device trusted;
     final byte[] nonce;
     final InetSocketAddress incoming;
+    CompletableFuture<byte[]> directReply;
+    private Near.Peer directPeer(){
+        Near n=ui.near;
+        if(n==null||trusted==null||incoming!=null)return null;
+        for(Near.Peer p:n.peers.values())if(p.direct&&Near.pointsTo(p.beacon,trusted.id()))return p;
+        return null;
+    }
     volatile Socket socket;
     boolean wired;
     volatile ServerSocket server;
@@ -65,7 +72,7 @@ final class Flow {
     void status(String msg){ui.later(this,()->ui.status.setText(msg));}
     synchronized void stop(String message){
         if(closed)return;
-        closed=true;
+        Diagnostics.phase("disconnect");closed=true;
         DisplayTarget output=display;
         if(output!=null)work(output::close); // independent of a blocked TLS write or encoder
         if(host)revoke();input.shutdownNow();close(server);close(udp);close(socket);
@@ -74,7 +81,28 @@ final class Flow {
         ui.later(this,()->ui.finish(message));
     }
     void check(boolean ok)throws IOException{if(!ok||closed)throw new IOException();}
+    // Only the signed REQUEST path sets both trusted and incoming on a host.
+    // Recheck the live pairing after the viewer has picked a display mode.
+    static int trustedPermission(Device device, Link channel, List<Device> saved) {
+        if(device==null || !channel.identities || !channel.remembers || channel.ios ||
+           !channel.matches.contains(device.encoded()) || channel.peerId.isEmpty())return 0;
+        for(Device current:saved){
+            if(current.file().equals(device.file()) && current.id().equals(channel.peerId) &&
+               MessageDigest.isEqual(current.key(),device.key()))
+                return channel.controlsSupported ? 2 : 1;
+        }
+        return 0;
+    }
+    int sharePermission(){
+        if(!DesktopOS.MAC && !wired && host && !files && trusted!=null && incoming!=null &&
+           ui.listening && App.pref.getBoolean("trustedControl",true)){
+            int mode=trustedPermission(trusted,link,Net.devices());
+            if(mode!=0)return mode;
+        }
+        return ui.sharePermission(this);
+    }
     void start(){
+        Diagnostics.phase((wired?"USB ":"LAN ")+(files?"file":host?"host":"viewer"));
         work(()->{
             try{
                 if(wired){
@@ -95,6 +123,7 @@ final class Flow {
                         if(mode==Link.END||mode==Link.CANCEL){stop("Подключение отменено");return;}
                         check(mode==Link.MIRROR||mode==Link.EXTEND);
                         extended=mode==Link.EXTEND;
+                        Diagnostics.phase((wired?"USB ":"LAN ")+(extended?"extend":"mirror"));
                         if(link.adaptive){
                             clientWidth=link.in.readInt();clientHeight=link.in.readInt();
                             check(clientWidth>=clientHeight&&clientHeight>=32&&clientWidth<=32768);
@@ -103,7 +132,7 @@ final class Flow {
                     }
                     status("Подключено  ·  "+peer);
                     work(this::listen);
-                    int permission=ui.dialog(this,()->ui.sharePermission(this));
+                    int permission=ui.dialog(this,this::sharePermission);
                     if(permission<1){
                         link.signal(Link.DENY);stop("Показ отменён");return;
                     }
@@ -142,6 +171,7 @@ final class Flow {
                         }
                     }
                     check(!closed);ui.later(this,()->ui.active(this));
+                    Diagnostics.phase((wired?"USB ":"LAN ")+(extended?"extend capture":"mirror capture"));
                     media.capture();
                 }else{
                     if(trusted!=null)link.signal(Link.WAIT);
@@ -205,12 +235,15 @@ final class Flow {
         server=new ServerSocket();server.setReuseAddress(true);server.bind(new InetSocketAddress(port));server.setSoTimeout(1000);
         if(trusted==null){
             try{udp=new DatagramSocket(port);work(()->respond(udp));}catch(IOException ignored){}
-            if(code.length()==32&&ui.near!=null){ui.near.offer(ip,code,()->!closed&&link==null,()->stop("Приглашение не доставлено. Откройте flowly на втором устройстве и повторите попытку."));status("Приглашение отправлено");}else status("Введите код на другом устройстве");
+            if(code.length()==32&&ui.near!=null){ui.near.offer(ip,code,()->!closed&&link==null,()->status("Приглашение показано на другом устройстве"),()->stop("Приглашение не доставлено. Откройте flowly на втором устройстве и повторите попытку."));status("Приглашение отправлено");}else status("Введите код на другом устройстве");
         }else{
             udp=new DatagramSocket();
             work(()->{
                 try{
                     byte[] data=trusted.packet(incoming==null?1:3,nonce);
+                    if(directReply!=null)directReply.complete(data);
+                    Near.Peer direct=directPeer();
+                    if(direct!=null)try{Near.exchange(direct,udp.getLocalPort(),data,1);}catch(IOException ignored){}
                     while(!closed&&link==null){
                         if(incoming==null)send(udp,TRUST,data,trusted.ip());
                         else udp.send(new DatagramPacket(data,60,incoming));
@@ -237,8 +270,13 @@ final class Flow {
             long id=rng.nextLong();
             byte[] data=trusted==null?ByteBuffer.allocate(12).putInt(0x50524c51).putLong(id).array():trusted.packet(1,nonce);
             byte[] ack=trusted==null?ByteBuffer.allocate(12).putInt(0x50524c41).putLong(id).array():trusted.packet(3,nonce);
+            Near.Peer direct=directPeer();
+            if(direct!=null)try{
+                byte[] answer=Near.exchange(direct,udp.getLocalPort(),data,60);
+                if(MessageDigest.isEqual(ack,answer))targets.add(InetAddress.getByName(direct.ip));
+            }catch(IOException ignored){}
             long start=System.currentTimeMillis(),next=start,end=start+(trusted==null?5500:24000);
-            while(!closed&&System.currentTimeMillis()<end&&targets.size()<8){
+            while(!closed&&(trusted==null||targets.isEmpty())&&System.currentTimeMillis()<end&&targets.size()<8){
                 long now=System.currentTimeMillis();
                 if(now>=next){send(udp,trusted==null?port:TRUST,data,trusted==null?"":trusted.ip());next=now+800;}
                 DatagramPacket p=new DatagramPacket(new byte[64],64);

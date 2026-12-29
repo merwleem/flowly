@@ -14,7 +14,7 @@ final class Release {
             URL u=new URL(url);String host=u.getHost();
             if(!u.getProtocol().equals("https")||!(host.equals("github.com")||host.equals("api.github.com")||host.endsWith(".githubusercontent.com")))throw new IOException();
             HttpURLConnection c=(HttpURLConnection)u.openConnection();
-            c.setRequestProperty("User-Agent","flowly/2.18.0");c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("User-Agent","flowly/2.19.11");c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);c.setConnectTimeout(10000);c.setReadTimeout(25000);
             int code=c.getResponseCode();
             if(code==200)return c.getInputStream();
@@ -28,7 +28,7 @@ final class Release {
         if(!m.find())throw new IOException();return m.group(1);
     }
     static Release latest(boolean pc)throws Exception{
-        return latest(pc?"-Windows-x64-Setup.exe":"-stable.apk","2.18.0");
+        return latest(pc?"-Windows-x64-Setup.exe":"-stable.apk","2.19.11");
     }
     static Release latest(String suffix,String current)throws Exception{
         Exception failure=null;
@@ -65,7 +65,7 @@ final class Release {
         return n;
     }
     static Release parse(String json,boolean pc)throws IOException{
-        return parse(json,pc?"-Windows-x64-Setup.exe":"-stable.apk","2.18.0");
+        return parse(json,pc?"-Windows-x64-Setup.exe":"-stable.apk","2.19.11");
     }
     static Release parse(String json,String suffix,String current)throws IOException{
         long best=number(current);Release found=null;

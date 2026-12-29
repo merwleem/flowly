@@ -179,17 +179,16 @@ final class Session {
     };
 
     static String device(Context ctx){
-        String saved=History.prefs(ctx).getString("alias","").trim();
+        String saved=Near.cleanName(History.prefs(ctx).getString("alias",""));
         if(!saved.isEmpty())return saved;
         return systemName(ctx);
     }
     static String systemName(Context ctx){
         String value=null;
         try{value=Settings.Global.getString(ctx.getContentResolver(),"device_name");}catch(Exception ignored){}
-        if(value==null||value.trim().isEmpty())value=Build.MODEL;
-        value=value.replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]","").trim();
-        if(value.isEmpty())return "Android";
-        return value.substring(0,Math.min(value.length(),32));
+        value=Near.cleanName(value);
+        if(value.isEmpty())value=Near.cleanName(Build.MODEL);
+        return value.isEmpty()?"Android":value;
     }
     Session(Context ctx,boolean host,String code,String ip,int mode) {
         this.app=ctx.getApplicationContext();

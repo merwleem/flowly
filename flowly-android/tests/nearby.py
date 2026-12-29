@@ -31,7 +31,15 @@ public class Endpoint implements Near.Events, AutoCloseable {
     public AtomicInteger requests=new AtomicInteger(), offers=new AtomicInteger(),
         shown=new AtomicInteger(), failed=new AtomicInteger(), signatures=new AtomicInteger();
     String ip="OTHER";
-    Near near=new Near(Near.token(),"NAME","NAME",this);
+    Near near=new Near(Near.token(),"NAME <3>| 🐾","NAME",this);
+    public String peerName(){Near.Peer p=near.peers.get(ip);return p==null?"":p.name;}
+    public static void nameCases(){
+        if(!Near.cleanName("Телефон 🐾").equals("Телефон 🐾") ||
+            !Near.cleanName("a<b>c|d").equals("a b c d") ||
+            !Near.cleanName("<|>").isEmpty() ||
+            !Near.cleanName("a\\u0000\\u2028b").equals("ab") ||
+            !Near.cleanName("a".repeat(31)+"🐾").equals("a".repeat(31)))throw new AssertionError("name validation");
+    }
     public boolean ready(){Near.Peer p=near.peers.get(ip);return p!=null&&p.direct;}
     public void close(){near.close();}
     public void changed(){}
@@ -67,6 +75,10 @@ class Check {
     public static void main(String[] args)throws Exception{
         try(var a=new phone.Endpoint();var b=new tablet.Endpoint()){
             await(()->a.ready()&&b.ready());
+            phone.Endpoint.nameCases();tablet.Endpoint.nameCases();
+            if(!a.peerName().equals("tablet  3   🐾")||!b.peerName().equals("phone  3   🐾"))
+                throw new AssertionError("device name discovery");
+            System.out.println("Alias punctuation and Unicode, empty names, control chars and surrogate boundary OK");
             a.ask();await(()->b.requests.get()==1&&a.shown.get()==1);
             b.offer();await(()->a.offers.get()==1&&b.shown.get()==1);
             b.ask();await(()->a.requests.get()==1&&b.shown.get()==2);

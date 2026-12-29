@@ -175,6 +175,8 @@ public final class TouchService extends AccessibilityService {
         if(keyguard.isKeyguardLocked()||!getSystemService(PowerManager.class).isInteractive()){
             s.revoke();return;
         }
+        // CANCEL has no coordinates; end only the gesture, not the control grant.
+        if(touch.kind==Touch.CANCEL){release(s);return;}
         Point screen=realSize(getSystemService(WindowManager.class));
         if(!s.service.matchesScreen(screen)||s.width<=0||s.height<=0){release(s);return;}
         long now=SystemClock.uptimeMillis();

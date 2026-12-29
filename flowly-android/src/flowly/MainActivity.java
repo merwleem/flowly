@@ -1578,7 +1578,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             field.setText(prefs.getString("alias",""));field.setSelection(field.length());
             field.setBackground(round(soft,17));pad(field,15,16);add(col,field,18);
             Runnable save=()->{
-                String value=field.getText().toString().replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]","").trim();
+                String value=Near.cleanName(field.getText().toString());
                 prefs.edit().putString("alias",value).apply();discover();dlg.dismiss();redraw();
             };
             field.setImeOptions(EditorInfo.IME_ACTION_DONE);
@@ -1923,7 +1923,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,option(Art.DETAIL,"Журнал сбоев","Сохранить или отправить .txt",true,true,this::diagnostics),8);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.19.12",14,muted,450),24);
+        add(right,center("flowly  ·  2.19.14",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1988,7 +1988,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         });
     }
     private void about(){
-        sheet("О программе","flowly 2.19.12  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.19.14  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,

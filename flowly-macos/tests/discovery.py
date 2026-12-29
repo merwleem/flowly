@@ -67,8 +67,9 @@ class Run {
             }
             phone.setSoTimeout(2000);
             var reply=new DatagramPacket(new byte[384],384);phone.receive(reply);
+            // The desktop advertises H4 when its TCP listener is available, otherwise H3.
             if(!new String(reply.getData(),0,reply.getLength(),StandardCharsets.UTF_8)
-                .matches("PL22[|][0-9a-f]{32}[|]pc[|]MacBook Иры[|]H3"))throw new AssertionError("iOS reply");
+                .matches("PL22[|][0-9a-f]{32}[|]pc[|]MacBook Иры[|]H[34]"))throw new AssertionError("iOS reply");
             a.ask(MAC);w.ask(MAC);m.ask(WIN);m.ask(TAB);
             for(int i=0;m.pending()||a.pending()||w.pending();i++){
                 if(i==100)throw new AssertionError("Missing receipt");

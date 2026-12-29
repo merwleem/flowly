@@ -24,8 +24,12 @@ final class MousePad {
         x=nextX;y=nextY;
         int dx=(int)rx,dy=(int)ry;
         rx-=dx;ry-=dy;
-        if(scroll){if(dy!=0)out.report(0,0,0,-limit(dy));}
-        else if(dx!=0||dy!=0)out.report(drag?1:0,limit(dx),limit(dy),0);
+        // HID X/Y/wheel fields are signed bytes. Split large deltas instead of losing motion.
+        if(scroll){
+            while(dy!=0){int part=limit(dy);out.report(0,0,0,-part);dy-=part;}
+        }else while(dx!=0||dy!=0){
+            int px=limit(dx),py=limit(dy);out.report(drag?1:0,px,py,0);dx-=px;dy-=py;
+        }
     }
     private static int limit(int n){return Math.min(127,Math.max(-127,n));}
     void end(){

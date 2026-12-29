@@ -41,6 +41,13 @@ public class PairTest {
                         Touch t=Touch.read(link.in);
                         if(t.grant!=3297L||t.duration!=200||t.kind!=Touch.STROKE||t.xy.length!=4||
                             Math.abs(t.xy[0]-.2f)>.0001f||Math.abs(t.xy[3]-.6f)>.0001f)throw new AssertionError();
+                        // CANCEL has an empty coordinate list. The next stroke keeps the same grant.
+                        if(link.in.readUnsignedByte()!=Link.GESTURE)throw new AssertionError();
+                        t=Touch.read(link.in);
+                        if(t.kind!=Touch.CANCEL||t.grant!=3297L||t.xy.length!=0)throw new AssertionError("Invalid cancel");
+                        if(link.in.readUnsignedByte()!=Link.GESTURE)throw new AssertionError();
+                        t=Touch.read(link.in);
+                        if(t.kind!=Touch.START||t.grant!=3297L||t.xy.length!=2)throw new AssertionError("Input after cancel");
                         byte[] audio=new byte[3840];
                         new Random(28).nextBytes(audio);
                         link.audio(audio,audio.length);
@@ -69,6 +76,8 @@ public class PairTest {
                     if(!Arrays.equals(data,expected)||link.in.readUnsignedByte()!=Link.CONTROL||link.in.readLong()!=3297L)
                         throw new AssertionError();
                     link.touch(new Touch(3297L,Touch.STROKE,200,new float[]{.2f,.3f,.4f,.6f}));
+                    link.touch(new Touch(3297L,Touch.CANCEL,0,new float[0]));
+                    link.touch(new Touch(3297L,Touch.START,1,new float[]{.4f,.5f}));
                     if(link.in.readUnsignedByte()!=Link.AUDIO||link.in.readUnsignedShort()!=3840)throw new AssertionError();
                     byte[] pcm=new byte[3840],reference=new byte[3840];new Random(28).nextBytes(reference);
                     link.in.readFully(pcm);

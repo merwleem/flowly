@@ -36,7 +36,15 @@ final class Near implements AutoCloseable {
         long day=day();
         return beacon.equals(hint(uuid,day))||beacon.equals(hint(uuid,day-1))||beacon.equals(hint(uuid,day+1));
     }
-    Near(String id,String name,String kind,Events e){this.id=id;this.name=name.replaceAll("[|\\p{C}]"," ").trim();this.kind=kind;events=e;run(this::serve);run(this::listen);}
+    // Keep Android's displayed, paired and advertised name compatible with all PL22 peers.
+    static String cleanName(String name){
+        if(name==null)return "";
+        String clean=name.replaceAll("[|<>]"," ").replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]","").trim();
+        int n=Math.min(32,clean.length());
+        if(n>0&&Character.isHighSurrogate(clean.charAt(n-1)))n--;
+        return clean.substring(0,n).trim();
+    }
+    Near(String id,String name,String kind,Events e){this.id=id;String clean=cleanName(name);this.name=clean.isEmpty()?"Android":clean;this.kind=kind;events=e;run(this::serve);run(this::listen);}
     volatile ServerSocket server;
     private final Semaphore slots=new Semaphore(4);
     private final Map<String,Long> recent=new ConcurrentHashMap<>();

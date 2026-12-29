@@ -4,13 +4,15 @@
 
 Для iOS 15 с rootless-джейлбрейком есть [отдельный пакет](https://github.com/merwleem/flowly/releases/download/v2.19.10/flowly-2.19.10-iOS15-arm64-rootless.deb). Устанавливай только один DEB. Удаление — через менеджер пакетов. Подпись ldid, регистрация ReplayKit и доступ к общей группе зависят от джейлбрейка. Целевые версии rootful: iOS 10–15. На физическом iPhone или iPad эта сборка пока не проверялась.
 
+Все три варианта также доступны через [merwrepo](https://merwleem.github.io/merwrepo/).
+
 ## По USB с Mac
 
 Установи [flowly для своего Mac](../flowly-macos/README.md). Подключи один iPhone или iPad, разблокируй его и подтверди доверие к Mac. Проверь, что устройство появилось в Finder. На Mac открой **Кабель USB → iPhone или iPad**. Для показа рабочего стола выбери «Показать экран Mac», на телефоне — «Запросить экран» или «Второй монитор». Введи код Mac через **«Ввести код ПК»** на iOS. Для показа iPhone сначала запусти трансляцию flowly через ReplayKit.
 
 ## По USB с Windows
 
-1. Установи [flowly 2.18.0 для Windows](https://github.com/merwleem/flowly/releases/download/v2.18.0/flowly-2.18.0-Windows-x64-Setup.exe) и Apple Devices или iTunes со службой Apple Mobile Device. Подключи **одно** устройство кабелем с передачей данных. Разблокируй iPhone, подтверди доверие к своему ПК и убедись, что его видит программа Apple.
+1. Установи [flowly 2.19.13 для Windows](https://github.com/merwleem/flowly/releases/download/v2.19.13/flowly-2.19.13-Windows-x64-Setup.exe) и Apple Devices или iTunes со службой Apple Mobile Device. Подключи **одно** устройство кабелем с передачей данных. Разблокируй iPhone, подтверди доверие к своему ПК и убедись, что его видит программа Apple.
 2. Открой **Кабель USB → iPhone или iPad** на ПК. На iPhone выбери **Кабель USB**, затем действие:
 
    | На iPhone | Если код создаёт ПК |
@@ -93,9 +95,9 @@ python3 tests/discovery.py
 
 Можно передать `LEGACY_JAR=/путь/к/flowly.jar` от Windows 2.17.0 для дополнительного прогона. Тесты используют локальные сокеты и OpenSSL Linux. `tests/input.c` проверяет жесты, палитры и очереди кадров. `tests/remote.c` проверяет последовательность касаний, повороты и отмену на тестовом обработчике. В `flowly-windows/tests` есть тест usbmux `AppleCheck.java` и проверка Windows на синтетическом видео `IosCheck.java`. Реальная задержка, касания, ReplayKit, системный ввод, USB и VDD требуют проверки на оборудовании.
 
-### flowly Legacy 2.19.2 · iOS 6–10
+### flowly Legacy 2.19.7 · iOS 6–10
 
-Установите один rootful DEB на устройство с джейлбрейком. Внутри armv7 (iOS 6+) и arm64 (iOS 7+). Это отдельное приложение для приёма экрана. На iOS 6–7 нужен отправитель с JPEG (ПК), с iOS 8 доступен H.264. Передача собственного экрана, ReplayKit и приём касаний в Legacy не входят.
+Установите [Legacy DEB 2.19.7](https://github.com/merwleem/flowly/releases/download/v2.19.7/flowly-2.19.7-iOS6-10-Legacy.deb) на устройство с джейлбрейком. Внутри armv7 (iOS 6+) и arm64 (iOS 7+). Это отдельное приложение для приёма экрана. На iOS 6–7 нужен отправитель с JPEG (ПК), с iOS 8 доступен H.264. Передача собственного экрана, ReplayKit и приём касаний в Legacy не входят.
 
 Откройте показ на ПК. В Legacy выберите Wi-Fi, нажмите на список устройств для переключения или введите IP, затем код. По USB используйте код с ПК. Для расширения рабочего стола нужен драйвер виртуального дисплея Windows.
 

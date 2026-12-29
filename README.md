@@ -10,7 +10,7 @@
 |---|---|
 | Mac с чипом Apple M1 или новее | [macOS 12.3+ · Apple Silicon](https://github.com/merwleem/flowly/releases/download/v2.18.1/flowly-2.18.1-macOS-arm64.zip) |
 | Mac с процессором Intel | [macOS 12.3+ · Intel](https://github.com/merwleem/flowly/releases/download/v2.18.1/flowly-2.18.1-macOS-x86_64.zip) |
-| Windows 10/11 x64 | [Установщик 2.19.11](https://github.com/merwleem/flowly/releases/download/v2.19.11/flowly-2.19.11-Windows-x64-Setup.exe) |
+| Windows 10/11 x64 | [Установщик 2.19.12](https://github.com/merwleem/flowly/releases/download/v2.19.12/flowly-2.19.12-Windows-x64-Setup.exe) |
 | Android 8+ | [Stable 2.17.0](https://github.com/merwleem/flowly/releases/download/v2.17.0/flowly-2.17.0-stable.apk) |
 | iPhone и iPad с джейлбрейком | [Rootful](https://github.com/merwleem/flowly/releases/download/v2.18.0/flowly-2.18.0-iOS-arm64-rootful.deb) · [iOS 15 rootless](https://github.com/merwleem/flowly/releases/download/v2.18.0/flowly-2.18.0-iOS15-arm64-rootless.deb) |
 
@@ -76,6 +76,8 @@
 3. Если нужно отозвать доверие, выбери **Забыть**. Если на одном устройстве сбросили данные, создай пару заново.
 
 Имя устройства и IP могут меняться. При подключении flowly сверяет сохранённые ключи и объединяет подтверждённые дубли. На Android системное разрешение на захват экрана выдаётся отдельно для каждого показа. В Windows с версии 2.19.11 запросы от взаимно доверенных устройств в локальной сети автоматически получают доступ к экрану и управлению всем ПК. Это касается и сохранённых пар. Оставь flowly открытым и включи ожидание. На Android нажми кнопку управления, когда понадобятся касания. На ПК можно отключить управление на текущий сеанс или завершить показ. Чтобы снова подтверждать доступ при каждом запросе, отключи **Показ и управление без подтверждения** в разделе **Доверенные устройства**. Для подключения по коду подтверждение остаётся.
+
+На Android включи управление и коснись текстового поля в Windows. В поддерживаемых полях откроется экранная клавиатура ПК. Автовызов можно выключить в настройках Windows-версии flowly. Для набора на планшете нажми «Клавиатура» в панели управления и отправь одну строку текста. Поля паролей не поддерживаются.
 
 ## Планшет или телефон как второй монитор
 

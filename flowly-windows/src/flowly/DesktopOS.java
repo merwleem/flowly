@@ -9,7 +9,7 @@ import java.util.*;
 /** Platform bindings selected at build time. macOS supplies its own implementation. */
 final class DesktopOS {
     static final boolean MAC=false;
-    static final String VERSION="2.19.12", PLATFORM="Windows x64", ADB="adb.exe", FFMPEG="ffmpeg.exe";
+    static final String VERSION="2.19.13", PLATFORM="Windows x64", ADB="adb.exe", FFMPEG="ffmpeg.exe";
     static final String APPLE="Apple Devices или iTunes", PEN="Windows Ink";
     static final String SETTINGS="ms-settings:display", CAPTURE_FAILURE="Проверьте дисплей и разблокируйте Windows.";
     static final String CONTROL_FAILURE="Нет доступа к мыши. Доступен только показ.";

@@ -966,7 +966,7 @@ public final class App extends JFrame {
         add(b,label("Частота кадров при показе экрана",15,FAINT),12);
         JComboBox<String> rate=new JComboBox<>(new String[]{"60 кадр/с · Плавно","30 кадр/с · Баланс","20 кадр/с · Экономия","45 кадр/с · Комфорт","90 кадр/с","120 кадр/с"});
         rate.setSelectedIndex(pref.getInt("fps",0));rate.addActionListener(e->pref.putInt("fps",rate.getSelectedIndex()));add(b,rate,5);
-        if(!DesktopOS.MAC)add(b,check("autoKeyboard","Экранная клавиатура при касании поля",true,()->{}),8);
+        if(!DesktopOS.MAC)add(b,check("autoKeyboard","Нативные касания Windows (сенсорная клавиатура)",true,()->{}),8);
         if(!DesktopOS.MAC)add(b,check("dxgi","Ускоренный захват DXGI",true,()->{}),10);
         else add(b,label("Захват экрана · ScreenCaptureKit",14,FAINT),10);
         add(b,label("При задержках выберите 960 пикселей.",14,FAINT),6);

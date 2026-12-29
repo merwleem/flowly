@@ -11,6 +11,8 @@ final class DesktopPointer {
     private final int left=InputEvent.BUTTON1_DOWN_MASK,right=InputEvent.BUTTON3_DOWN_MASK;
     private boolean down,drag,two,moved;
     private InkPen pen;
+    private WinTouch touch;
+    private boolean nativeStroke;
     private Rectangle pixels;
     private final DesktopKeyboard keyboard;
     synchronized void text(long id,String text){
@@ -23,16 +25,22 @@ final class DesktopPointer {
     String controlStatus(){
         return System.nanoTime()<inkStatusUntil?inkStatus:"Управление включено";
     }
-    synchronized void captureBounds(Rectangle capture){pixels=new Rectangle(capture);}
+    synchronized void captureBounds(Rectangle capture){
+        if(!pixels.equals(capture)){reset();pixels=new Rectangle(capture);}
+    }
     boolean inkVisible(){return inkUntil!=0&&System.nanoTime()<inkUntil;}
     private int startX,startY,mode;
     private long started,last;
     private double centerY,span;
     DesktopPointer(Flow owner, GraphicsDevice primary)throws AWTException{
-        this.owner=owner;area=owner.display==null?primary.getDefaultConfiguration().getBounds():owner.display.area;
-        pixels=owner.display==null?DisplayTarget.primaryPixels(primary):area;
+        this(owner,new Robot(primary),
+                owner.display==null?primary.getDefaultConfiguration().getBounds():owner.display.area,
+                owner.display==null?DisplayTarget.primaryPixels(primary):owner.display.area,null);
+    }
+    DesktopPointer(Flow owner,Robot robot,Rectangle area,Rectangle pixels,WinTouch touch){
+        this.owner=owner;this.robot=robot;this.area=area;this.pixels=new Rectangle(pixels);this.touch=touch;
         keyboard=new DesktopKeyboard(owner,this);
-        robot=new Robot(primary);robot.setAutoDelay(0);
+        if(robot!=null)robot.setAutoDelay(0);
         Net.work(()->{
             while(!owner.closed&&owner.pointer==null&&owner.controlApproved){
                 try{Thread.sleep(40);}catch(InterruptedException e){return;}
@@ -41,7 +49,7 @@ final class DesktopPointer {
                 try{Thread.sleep(200);}catch(InterruptedException e){break;}
                 synchronized(this){if((down||pen!=null&&pen.inRange)&&System.nanoTime()-last>1300000000L)reset();}
             }
-            synchronized(this){reset();if(pen!=null){pen.close();pen=null;}}
+            synchronized(this){reset();closeTouch();if(pen!=null){pen.close();pen=null;}}
         });
     }
     private void move(int x,int y){
@@ -51,11 +59,18 @@ final class DesktopPointer {
     private int x(float n){return area.x+Math.round(n*(area.width-1));}
     private int y(float n){return area.y+Math.round(n*(area.height-1));}
     synchronized void reset(){
+        nativeStroke=false;
+        if(touch!=null){
+            try{touch.cancel();}catch(RuntimeException|LinkageError ex){closeTouch();}
+        }
         keyboard.cancel();
         if(pen!=null)pen.cancel();
         inkUntil=0;
         if(drag)robot.mouseRelease(left);
         down=drag=two=moved=false;mode=0;
+    }
+    private void closeTouch(){
+        if(touch!=null){try{touch.close();}finally{touch=null;}}
     }
     private void click(int button){
         robot.mousePress(button);robot.mouseRelease(button);
@@ -130,6 +145,23 @@ final class DesktopPointer {
             return;
         }
         if(pen!=null&&pen.contact)return;
+        if(!DesktopOS.MAC&&(nativeStroke||e.kind==Touch.START&&App.pref.getBoolean("autoKeyboard",true))){
+            try{
+                if(e.kind==Touch.START){
+                    reset();
+                    if(touch==null)touch=new WinTouch();
+                    nativeStroke=true;
+                }
+                touch.frame(e,pixels);
+                down=nativeStroke=touch.active();
+            }catch(RuntimeException|LinkageError ex){
+                closeTouch();down=nativeStroke=false;
+                String message="Сенсорный ввод недоступен: "+ex.getMessage()+". Отключите нативные касания для режима мыши.";
+                if(!message.equals(inkStatus)||now>=inkStatusUntil)owner.status(message);
+                inkStatus=message;inkStatusUntil=now+6000000000L;
+            }
+            return;
+        }
         if(e.kind==Touch.START){
             reset();started=now;down=true;startX=px;startY=py;
             move(px,py);return;
@@ -173,7 +205,6 @@ final class DesktopPointer {
             boolean tap=!drag&&now-started<540000000L;
             if(!drag){move(startX,startY);click(tap?left:right);}
             reset();
-            if(tap&&owner.link.keyboard)keyboard.tap(e.grant,new Rectangle(pixels));
         }
     }
 }

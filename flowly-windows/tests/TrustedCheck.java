@@ -22,7 +22,8 @@ public final class TrustedCheck {
                     catch(Exception ex){throw new CompletionException(ex);}
                 });
                 try(Socket socket=server.accept(); Link link=new Link(socket,identity,password)){
-                    link.names("\u200bWindows");
+                    link.names("\u200bWindows",false,true);
+                    if(link.keyboard)throw new AssertionError("Unexpected keyboard on older viewer");
                     link.screenKey(true,pc,Map.of(d.encoded(),tablet),d.encoded());
                     expect(link.in.readUnsignedByte(),Link.WAIT);link.signal(Link.WAIT);
                     expect(link.in.readUnsignedByte(),mode);

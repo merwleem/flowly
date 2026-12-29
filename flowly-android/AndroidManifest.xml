@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="ru.merwleem.flowly.stable" android:versionCode="40" android:versionName="2.17.0">
+    package="ru.merwleem.flowly.stable" android:versionCode="46" android:versionName="2.19.10">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
@@ -14,7 +18,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-    <application android:label="flowly Stable" android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher"
+    <application android:name="ru.merwleem.flowly.FlowlyApplication" android:label="flowly Stable" android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher"
         android:theme="@style/AppTheme" android:allowBackup="false" android:usesCleartextTraffic="false"
         android:resizeableActivity="true" android:supportsRtl="true" android:hardwareAccelerated="true">
         <activity android:name="ru.merwleem.flowly.MainActivity" android:exported="true" android:launchMode="singleTask"

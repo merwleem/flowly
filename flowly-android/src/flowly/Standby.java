@@ -82,7 +82,7 @@ public final class Standby extends Service {
             String address=packet.getAddress().getHostAddress();
             int port=packet.getPort();
             Session.main.post(()->{
-                if(Session.ui!=ui||!ui.readyToWatch()||!ui.availableForInvite()||ui.near==null||
+                if(Session.ui!=ui||!ui.canReceiveHere()||!ui.availableForInvite()||ui.near==null||
                     !Trusted.store(ui).getBoolean("listen",true))return;
                 accept(ui,running,key,Arrays.copyOf(data,28),address,port,reply);
             });
@@ -100,6 +100,10 @@ public final class Standby extends Service {
         if(Session.active!=null){
             if(!Session.active.closed)return;
             Session.active.dismiss();
+        }
+        if(Session.ui instanceof MainActivity){
+            MainActivity ui=(MainActivity)Session.ui;
+            if(ui.canReceiveHere()&&!ui.expecting(key))ui.prepareWireless();
         }
         Trusted.store(context).edit().putLong("last."+key,at).apply();
         boolean request=ByteBuffer.wrap(challenge).getInt()==Trusted.REQUEST;

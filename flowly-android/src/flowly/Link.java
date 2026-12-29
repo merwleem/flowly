@@ -15,7 +15,11 @@ final class Link implements Closeable {
     static final int MAGIC=0x50524c31, MAX_FRAME=6*1024*1024;
     static final int PING=1, WAIT=2, CONFIG=3, FRAME=4, DENY=5, END=6, CANCEL=7, CONTROL=8, GESTURE=9, AUDIO=10, HIDE=11, SHOW=12,
             MIRROR=13, EXTEND=14, MONITOR_ERROR=15, DESKTOP_START=16, PAINTED=17, COMPAT=18,
-            STILL=19, IDENTIFY=20, VIDEO_ERROR=21, USB_RECEIVED=22;
+            STILL=19, IDENTIFY=20, VIDEO_ERROR=21, USB_RECEIVED=22, TEXT=23, NO_EDITOR=24;
+    static final String V_TEXT="\020\026";
+    boolean keyboard,iosSender,iosFeedback,legacyViewer;
+    static final String V_IOS_POINTER="\014\032";
+    static final String V_IOS_ACK="\017\027";
     // v1.0 removes all control characters from the authenticated name field.
     // These two extension bytes therefore also work with view-only v1.0 peers.
     private static final String V11="\036\002";
@@ -228,7 +232,7 @@ final class Link implements Closeable {
         }
     }
     VideoWindow usb;
-    void receivedVideo()throws IOException{if(usb!=null)signal(USB_RECEIVED);}
+    void receivedVideo()throws IOException{if(usb!=null||iosFeedback)signal(USB_RECEIVED);}
     boolean readyVideo(int waitMs)throws IOException{return usb==null||usb.reserve(waitMs);}
     String names(String name)throws IOException{return names(name,false);}
     String names(String name,boolean cable) throws IOException {
@@ -242,7 +246,11 @@ final class Link implements Closeable {
         in.readFully(b);
         String rawName=new String(b,"UTF-8");
         peerType=rawName.startsWith("\u200b")?"pc":rawName.startsWith("\u200c")?"tablet":rawName.startsWith("\u200d")?"phone":"";
+        iosSender=!cable&&(rawName.startsWith("\u200diPhone")||rawName.startsWith("\u200ciPad"))&&rawName.endsWith("\021\025\022\024"+V212);
+        legacyViewer=iosSender&&rawName.endsWith("\016\030\021\025\022\024"+V212);
+        iosFeedback=iosSender&&rawName.endsWith(V_IOS_ACK+"\021\025\022\024"+V212);
         if(cable&&rawName.endsWith(V_USB))usb=new VideoWindow();
+        keyboard=rawName.endsWith(V_TEXT+(cable?V_USB:V_INK));
         inkV2=rawName.endsWith(V_INK);
         penInput=rawName.endsWith(V_PEN);
         adaptive=rawName.endsWith(V212);
@@ -250,7 +258,7 @@ final class Link implements Closeable {
         desktopModes=rawName.endsWith(V210);
         resumeVideo=rawName.endsWith(V21);
         remembers=rawName.endsWith(V18);
-        multi=rawName.endsWith(V15);
+        multi=!iosSender&&rawName.endsWith(V15);
         holdUpdates=rawName.endsWith(V13);
         liveGestures=rawName.endsWith(V12);
         controlsSupported=rawName.endsWith(V11);
@@ -272,6 +280,10 @@ final class Link implements Closeable {
     synchronized void touch(Touch action)throws IOException{writeTouch(action);out.flush();}
     void writeTouch(Touch action)throws IOException{
         if(!controlsSupported)return;
+        if(action.kind==Touch.TYPE_TEXT){
+            if(keyboard&&action.valid()){out.writeByte(TEXT);out.writeLong(action.grant);out.writeUTF(action.text);}
+            return;
+        }
         out.writeByte(GESTURE);action.write(out);
     }
     synchronized void audio(byte[] block,int count)throws IOException{
@@ -279,6 +291,13 @@ final class Link implements Closeable {
         out.writeByte(AUDIO);out.writeShort(count);
         if(count!=0)out.write(block,0,count);
         out.flush();
+    }
+    synchronized void legacySize(int w,int h)throws IOException{
+        out.writeByte(DESKTOP_START);out.writeInt(w);out.writeInt(h);out.flush();
+    }
+    synchronized void legacyFrame(ByteArrayOutputStream data)throws IOException{
+        if(data.size()<1||data.size()>MAX_FRAME)throw new IOException("JPEG size");
+        out.writeByte(STILL);out.writeInt(data.size());data.writeTo(out);out.flush();
     }
     synchronized void config(int w,int h,byte[] sps,byte[] pps) throws IOException {
         out.writeByte(CONFIG);out.writeInt(w);out.writeInt(h);

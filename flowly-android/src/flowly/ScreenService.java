@@ -225,6 +225,72 @@ public final class ScreenService extends Service {
         }
     }
 
+    // Old iOS viewers lack an H.264 display layer. Use only one projection
+    // and a bounded ImageReader, and sample the newest image at most 12 times/s.
+    private void legacyPictures(Session s,int dpi)throws IOException,InterruptedException{
+        VirtualDisplay vd=null;
+        ImageReader reader=null;
+        Point current=new Point();
+        Bitmap bitmap=null;ByteBuffer packed=null;
+        java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream(65536);
+        try{
+            while(running&&!s.closed){
+                Point next=input;
+                if(reader==null||!next.equals(current)){
+                    s.inputGrant=0;
+                    if(vd!=null)vd.setSurface(null);
+                    if(reader!=null)reader.close();
+                    current=next;
+                    double k=Math.min(1.,800./Math.max(current.x,current.y));
+                    int w=Math.max(32,(int)Math.round(k*current.x)),h=Math.max(32,(int)Math.round(k*current.y));
+                    reader=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,3);
+                    if(vd==null)vd=projection.createVirtualDisplay("flowly",w,h,dpi,
+                            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,Session.main);
+                    else{vd.resize(w,h,dpi);vd.setSurface(reader.getSurface());}
+                    if(vd==null)throw new IOException("No projection");
+                    if(bitmap!=null)bitmap.recycle();
+                    bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+                    data.reset();encoded=current;s.encoderFps=12;s.resized(w,h);
+                    s.link.legacySize(w,h);
+                }
+                long start=SystemClock.elapsedRealtime();
+                boolean fresh=false;
+                try(Image frame=reader.acquireLatestImage()){
+                    if(frame!=null&&!s.hidden){
+                        Image.Plane plane=frame.getPlanes()[0];
+                        if(plane.getPixelStride()!=4)throw new IOException("Pixel format");
+                        ByteBuffer raw=plane.getBuffer();
+                        int row=bitmap.getWidth()*4,stride=plane.getRowStride();
+                        if(row==stride)bitmap.copyPixelsFromBuffer(raw);
+                        else{
+                            if(packed==null||packed.capacity()!=row*bitmap.getHeight())packed=ByteBuffer.allocate(row*bitmap.getHeight());
+                            packed.clear();
+                            for(int y=0;y<bitmap.getHeight();y++){
+                                raw.limit(y*stride+row);raw.position(y*stride);packed.put(raw);
+                            }
+                            packed.flip();bitmap.copyPixelsFromBuffer(packed);
+                        }
+                        fresh=true;
+                    }
+                }
+                if(fresh&&current.equals(input)){
+                    data.reset();
+                    if(!bitmap.compress(Bitmap.CompressFormat.JPEG,72,data))throw new IOException("JPEG");
+                    s.link.legacyFrame(data);s.videoStarted();
+                }
+                if(data.size()>0&&s.allowInput&&s.inputGrant==0&&confirmedSize&&current.equals(input)){
+                    if(matchesScreen(TouchService.realSize(getSystemService(WindowManager.class))))s.giveInput();
+                    else s.post(s::revoke);
+                }
+                Thread.sleep(Math.max(1,84-(SystemClock.elapsedRealtime()-start)));
+            }
+        }finally{
+            if(vd!=null)vd.release();
+            if(reader!=null)reader.close();
+            if(bitmap!=null)bitmap.recycle();
+        }
+    }
+
     private void encode(Session s){
         VirtualDisplay display=null;
         Encoder enc=null;
@@ -237,6 +303,7 @@ public final class ScreenService extends Service {
         boolean sentConfig=false;
         long started=0;
         try{
+            if(s.link.legacyViewer){legacyPictures(s,dpi);return;}
             boolean skipUntilSync=false;
             while(running&&!s.closed){
                 Point next=input;

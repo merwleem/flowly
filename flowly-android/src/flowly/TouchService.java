@@ -152,6 +152,22 @@ public final class TouchService extends AccessibilityService {
         },timer);
         if(!sent){reset();s.revoke();}
     }
+    @android.annotation.TargetApi(33)
+    private static class Editor {
+        static boolean insert(TouchService service,String text){
+            android.accessibilityservice.InputMethod m=service.getInputMethod();
+            if(m==null||!m.getCurrentInputStarted())return false;
+            android.view.inputmethod.EditorInfo e=m.getCurrentInputEditorInfo();
+            if(e==null)return false;
+            int type=e.inputType&15,variation=e.inputType&0xff0;
+            if(type==1){
+                if(variation==0x80||variation==0x90||variation==0xe0)return false; // password variants
+            }else if(type!=2||variation==0x10)return false;
+            android.accessibilityservice.InputMethod.AccessibilityInputConnection c=m.getCurrentInputConnection();
+            if(c==null)return false;
+            c.commitText(text,1,null);return true;
+        }
+    }
     // Called on the main looper. Permission is checked again after leaving the network thread.
     void apply(Session s,Touch touch){
         if(instance!=this || !s.inputAllowed(touch.grant) || s.service==null)return;
@@ -164,6 +180,11 @@ public final class TouchService extends AccessibilityService {
         long now=SystemClock.uptimeMillis();
         if(now<busyUntil&&touch.kind<Touch.START)return;
         try{
+            if(touch.kind==Touch.TYPE_TEXT){
+                if(android.os.Build.VERSION.SDK_INT>=33&&!Editor.insert(this,touch.text))
+                    Lan.work("no-editor",()->{try{s.link.signal(Link.NO_EDITOR);}catch(Exception ignored){}});
+                return;
+            }
             if(touch.kind==Touch.BACK||touch.kind==Touch.HOME){
                 release(s);busyUntil=now+200;
                 performGlobalAction(touch.kind==Touch.BACK?GLOBAL_ACTION_BACK:GLOBAL_ACTION_HOME);

@@ -205,6 +205,7 @@ final class Session {
     }
     void start(){
         active=this;
+        FlowlyApplication.phase((wired?"USB ":"LAN ")+(host?"host":"viewer"));
         draw();
         if(host)Lan.work("host",this::listen);
         else Lan.work("join",this::connect);
@@ -216,6 +217,7 @@ final class Session {
     }
     void change(Phase next){
         if(closed||active!=this)return;
+        FlowlyApplication.phase((wired?"USB ":"LAN ")+(extended?"extend ":host?"host ":"viewer ")+next.name());
         phase=next;draw();
     }
     void post(Runnable action){main.post(()->{if(!closed&&active==this)action.run();});}
@@ -231,7 +233,7 @@ final class Session {
         History.finish(this,finishedAt-liveAt);
         main.removeCallbacks(expiryCheck);
         result=message;
-        phase=Phase.DONE;
+        phase=Phase.DONE;FlowlyApplication.phase("disconnected");
         ScreenService capture=service;
         if(capture!=null)capture.halt(this);
         Link ch=link;
@@ -405,7 +407,7 @@ final class Session {
                 try{
                     if(wired)UsbPort.announce(attempt,true);
                     Link ch=new Link(attempt,identity,password());
-                    String other=ch.names((app.getResources().getConfiguration().smallestScreenWidthDp>=600?"\u200c":"\u200d")+name,wired);if(!ch.peerType.isEmpty())History.prefs(app).edit().putString("kind."+other,ch.peerType).apply();
+                    String other=ch.names((app.getResources().getConfiguration().smallestScreenWidthDp>=600?"\u200c":"\u200d")+name+(!host&&!wired?Link.V_IOS_POINTER+Link.V_IOS_ACK:"")+(!host||android.os.Build.VERSION.SDK_INT>=33?Link.V_TEXT:""),wired);if(!ch.peerType.isEmpty())History.prefs(app).edit().putString("kind."+other,ch.peerType).apply();
                     pairing(ch);
                     if(!trusted.isEmpty()){
                         joined=true;post(this::draw);
@@ -463,6 +465,11 @@ final class Session {
                 continue;
             }
             if(event==Link.USB_RECEIVED&&link.usb!=null){link.usb.received();continue;}
+            if(event==Link.TEXT&&canControl()&&link.keyboard&&android.os.Build.VERSION.SDK_INT>=33){
+                Touch msg=new Touch(link.in.readLong(),link.in.readUTF());
+                if(!msg.valid())throw new IOException("Invalid input");
+                remoteTouch(msg);continue;
+            }
             if(event==Link.GESTURE&&canControl()){
                 remoteTouch(Touch.read(link.in));continue;
             }
@@ -505,7 +512,7 @@ final class Session {
                     if(closed){Lan.close(attempt);return;}
                     post(()->change(Phase.CHECK));
                     Link ch=new Link(attempt,null,password());
-                    String other=ch.names((app.getResources().getConfiguration().smallestScreenWidthDp>=600?"\u200c":"\u200d")+name,wired);if(!ch.peerType.isEmpty())History.prefs(app).edit().putString("kind."+other,ch.peerType).apply();
+                    String other=ch.names((app.getResources().getConfiguration().smallestScreenWidthDp>=600?"\u200c":"\u200d")+name+(!host&&!wired?Link.V_IOS_POINTER+Link.V_IOS_ACK:"")+(!host||android.os.Build.VERSION.SDK_INT>=33?Link.V_TEXT:""),wired);if(!ch.peerType.isEmpty())History.prefs(app).edit().putString("kind."+other,ch.peerType).apply();
                     pairing(ch);
                     if(!trusted.isEmpty()){
                         joined=true;
@@ -611,6 +618,10 @@ final class Session {
                 if(type==Link.PING){link.stats.echo();continue;}
                 if(type==Link.AUDIO&&canControl()){
                     sound.packet(d);continue;
+                }
+                if(type==Link.NO_EDITOR&&link.keyboard){
+                    main.post(()->{if(active==this&&!closed)android.widget.Toast.makeText(app,"Выберите обычное текстовое поле на другом устройстве",android.widget.Toast.LENGTH_SHORT).show();});
+                    continue;
                 }
                 if(type==Link.CONTROL&&canControl()){
                     long grant=d.readLong();

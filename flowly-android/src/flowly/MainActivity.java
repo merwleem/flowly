@@ -96,7 +96,8 @@ public final class MainActivity extends Activity implements Session.Ui {
     boolean expecting(String key){return page==MONITOR&&monitorKey.equals(key);}
     private boolean resumed;
     boolean availableForInvite(){return drop==null&&!isFinishing()&&!isDestroyed()&&fading==null;}
-    boolean readyToWatch(){return resumed&&hasWindowFocus()&&getSystemService(PowerManager.class).isInteractive()&&!getSystemService(KeyguardManager.class).isKeyguardLocked();}
+    boolean readyToWatch(){return hasWindowFocus()&&canReceiveHere();}
+    boolean canReceiveHere(){return resumed&&getSystemService(PowerManager.class).isInteractive()&&!getSystemService(KeyguardManager.class).isKeyguardLocked();}
     void standbyChanged(){if(Session.active==null&&(page==DEVICES||page==HOME||page==MONITOR))redraw();}
     private void unlockViewer(){
         Session s=Session.active;
@@ -197,7 +198,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     }
     @Override public void onBackPressed(){back();}
     @Override public void onStop(){
-        super.onStop();stopDiscovery();
+        super.onStop();stopMouse(mouse,null);stopDiscovery();
         if(fading!=null){faded=fading;fading=null;redraw();}
         if(playback!=null)playback.dismiss();
         driving=false;
@@ -1135,7 +1136,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     int medium,action;
     private void step(int transport,int choice){
         if(transport!=2){usbSeen=0;usbReady=false;}
-        medium=transport;action=choice;if(medium==2)stopDiscovery();else if(near==null)discover();manual=false;address="";digits="";
+        medium=transport;action=choice;if(near==null)discover();manual=false;address="";digits="";
         lastScreen=-1;redraw();
     }
     private CableStatus cableStatus;
@@ -1495,6 +1496,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     private void section(LinearLayout col,String title,int gap){
         TextView header=text(title,14,primary,600);pad(header,9,0);add(col,header,gap);
     }
+    private final java.util.Set<Dialog> openSheets=new java.util.HashSet<>();
     private Dialog sheet(String title,String summary,java.util.function.BiConsumer<Dialog,LinearLayout> body){
         Dialog dialog=new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -1507,6 +1509,10 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(!summary.isEmpty())add(content,text(summary,15,muted,400),12);
         body.accept(dialog,content);
         dialog.setContentView(scroll);
+        scroll.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View v){openSheets.add(dialog);}
+            public void onViewDetachedFromWindow(View v){openSheets.remove(dialog);}
+        });
         Window w=dialog.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.setDimAmount(.42f);
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -1533,6 +1539,33 @@ public final class MainActivity extends Activity implements Session.Ui {
             }
         });
     }
+    private Dialog typing;
+    private void keyboard(Session s){
+        final long grant=s.inputGrant;
+        if(grant==0||!driving||!s.link.keyboard)return;
+        typing=sheet("Клавиатура","Сначала коснитесь поля на другом устройстве. После отправки текст вставится в него. Пароли не поддерживаются.",(dlg,col)->{
+            dlg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            EditText field=new EditText(this);
+            field.setSaveEnabled(false);field.setSingleLine();field.setHint("Текст");
+            field.setTextColor(ink);field.setHintTextColor(muted);field.setBackground(round(soft,17));
+            field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1024)});
+            field.setImeOptions(EditorInfo.IME_ACTION_SEND|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            pad(field,15,16);add(col,field,14);
+            Runnable submit=()->{
+                if(!dlg.isShowing())return;
+                if(Session.active!=s||s.phase!=WATCH||!driving||s.inputGrant!=grant){dlg.dismiss();return;}
+                Touch msg=new Touch(grant,field.getText().toString());
+                if(!msg.valid()){field.setError("Введите одну строку текста");return;}
+                s.sendTouch(msg);field.setText("");dlg.dismiss();
+            };
+            field.setOnEditorActionListener((v,a,e)->{if(a!=EditorInfo.IME_ACTION_SEND)return false;submit.run();return true;});
+            add(col,button("Отправить",Art.CHECK,primary,onPrimary,submit),14);
+            add(col,button("Отмена",0,soft,ink,dlg::dismiss),6);
+            field.postDelayed(()->{if(field.isAttachedToWindow()){
+                field.requestFocus();getSystemService(InputMethodManager.class).showSoftInput(field,InputMethodManager.SHOW_IMPLICIT);
+            }},220);
+        });
+    }
     private void rename(){
         sheet("Имя устройства","Именно это имя увидит второе устройство. Пустое поле вернёт системное имя.",(dlg,col)->{
             EditText field=new EditText(this);
@@ -1556,7 +1589,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         String info=enabled?
             "Служба «flowly · Управление экраном» включена. Перед каждой трансляцией вы выбираете, разрешать ли управление. Остановить его можно в приложении или в уведомлении.":
             "На устройстве, которым будут управлять, откройте «Специальные возможности» и включите службу «flowly · Управление экраном». Вернитесь сюда и подтвердите управление для конкретного сеанса.";
-        sheet("Управление экраном",info+"\n\nСлужба передаёт нажатия и свайпы в Android и выполняет команды «Назад» и «Домой». Доступ к чтению окон ей не нужен. Для просмотра достаточно обычного показа.",(dlg,col)->{
+        sheet("Управление экраном",info+"\n\nСлужба передаёт нажатия и свайпы в Android и выполняет команды «Назад» и «Домой». На Android 13 и новее можно вставлять текст в активное поле. Доступ к чтению окон ей не нужен. Для просмотра достаточно обычного показа.",(dlg,col)->{
             add(col,button("Спец. возможности",Art.SETTINGS,primary,onPrimary,()->{
                 dlg.dismiss();
                 try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}
@@ -1609,7 +1642,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     }
     void discover(){
         stopDiscovery();
-        if(medium==2||!prefs.getBoolean("near",true))return;
+        if(!prefs.getBoolean("near",true))return;
         try{
             android.net.wifi.WifiManager wifi=getApplicationContext().getSystemService(android.net.wifi.WifiManager.class);
             nearbyLock=wifi.createMulticastLock("Pereliv:near");nearbyLock.setReferenceCounted(false);nearbyLock.acquire();
@@ -1623,9 +1656,8 @@ public final class MainActivity extends Activity implements Session.Ui {
                 Standby.receiveForeground(MainActivity.this,packet,reply);
             }
             public void invite(Near.Peer p,String key,Runnable shown){handler.post(()->{
-                if(!resumed||near==null||near.events!=this||askingNear||!availableForInvite())return;
+                if(!canReceiveHere()||near==null||near.events!=this||askingNear||!availableForInvite())return;
                 if(Session.active!=null&&!Session.active.closed)return;
-                if(medium==2)return;
                 if(outgoing!=null)outgoing.dismiss();
                 boolean host=key.equals("R");
                 askingNear=true;
@@ -1638,20 +1670,28 @@ public final class MainActivity extends Activity implements Session.Ui {
                     }),22);
                     add(col,button("Отклонить",Art.CLOSE,soft,ink,dialog::dismiss),8);
                 });
-                request.setOnDismissListener(dialog->askingNear=false);
+                Runnable expire=request::dismiss;
+                request.setOnDismissListener(dialog->{handler.removeCallbacks(expire);askingNear=false;});
+                handler.postDelayed(expire,30000);
                 if(request.isShowing())shown.run();
             });}
         });
     }
+    void prepareWireless(){
+        if(medium!=1||page!=HOME)action=0;
+        medium=1;page=HOME;stopCable();
+        for(Dialog d:new java.util.ArrayList<>(openSheets))if(d.isShowing())d.dismiss();
+    }
     void connectNear(Near.Peer p,boolean host,String key){
-        if(near==null||medium==2||!availableForInvite()){
+        if(near==null||!availableForInvite()){
             toast("Выберите беспроводное подключение и повторите попытку.");return;
         }
         if(Session.active!=null){
             if(!Session.active.closed)return;
             Session.active.dismiss();
         }
-        page=HOME;if(!host)notifyViewer();
+        prepareWireless();
+        if(!host)notifyViewer();
         Session s=session(host,host?Near.token():key,p.ip);
         if(!host&&!"pc".equals(p.kind))s.requested=REQUEST_SCREEN;
         s.start();
@@ -1686,7 +1726,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             if(page==HOME&&action!=0){
                 boolean paired=!saved.isEmpty();
                 add(nearbyList,option(deviceIcon(p.kind),p.name,paired?"Доверенное устройство · "+p.ip:p.ip,true,!paired,()->selectPeer(p,saved)),5);
-                if(paired&&action!=SECOND)add(nearbyList,option(Art.WIFI,"Подключиться с подтверждением",
+                if(paired)add(nearbyList,option(Art.WIFI,"Подключиться с подтверждением",
                         "Если запрос без кода не приходит",false,true,()->selectPeer(p,"")),4);
                 continue;
             }
@@ -1876,9 +1916,11 @@ public final class MainActivity extends Activity implements Session.Ui {
         boolean autoUpdate=prefs.getBoolean("updates",true);
         add(right,toggle(Art.DOWN,"Автообновления","Скачивать новые версии с GitHub",autoUpdate,()->{prefs.edit().putBoolean("updates",!autoUpdate).apply();redraw();}),12);
         add(right,button("Проверить обновления",Art.REFRESH,soft,primary,()->update(true)),6);
+        section(right,"Диагностика",20);
+        add(right,option(Art.DETAIL,"Журнал сбоев","Сохранить или отправить .txt",true,true,this::diagnostics),8);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.17.0",14,muted,450),24);
+        add(right,center("flowly  ·  2.19.10",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1925,8 +1967,25 @@ public final class MainActivity extends Activity implements Session.Ui {
               +"\n\nСерийный номер\n"+cert.getSerialNumber().toString(16)+"\n\nАлгоритм\n"+cert.getSigAlgName()+"\n\nSHA-256\n"+fp);
         }catch(Exception e){toast("Не удалось прочитать сертификат приложения");}
     }
+    private static final int EXPORT_LOG=3725;
+    private void diagnostics(){
+        sheet("Журнал сбоев","В отчёте есть версия, этап работы и технические данные сбоя. Отправьте файл @merwleem в Telegram, если хотите помочь с исправлением.",(dlg,col)->{
+            add(col,button("Сохранить .txt",Art.DOWN,primary,onPrimary,()->{
+                try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE,FlowlyApplication.FILE),EXPORT_LOG);}
+                catch(Exception e){toast("Попробуйте «Поделиться»");}
+            }),14);
+            add(col,button("Поделиться",Art.TRANSFER,tonal,onTonal,()->{
+                try{FlowlyApplication.share(this);}catch(Exception e){toast("Не удалось передать отчёт");}
+            }),8);
+            add(col,button("Очистить журнал",Art.BIN,soft,primary,()->{
+                try{FlowlyApplication.clear(this);dlg.dismiss();toast("Журнал очищен");}
+                catch(Exception e){toast("Не удалось очистить журнал");}
+            }),8);
+        });
+    }
     private void about(){
-        sheet("О программе","flowly 2.17.0  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.19.10  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -2147,7 +2206,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,button("Только показ",Art.CAST,primary,onPrimary,()->consent(s,false)),wide?10:14);
         if(s.canControl())add(right,button("Показ и управление",Art.TOUCH,tonal,onTonal,()->{
             if(!TouchService.available()){accessibilityInfo();return;}
-            sheet("Разрешить управление?","Устройство «"+s.peer+"» увидит весь экран и сможет нажимать кнопки, листать страницы и открывать приложения. Не вводите пароли во время сеанса. Разрешение действует до отключения.",(dlg,col)->{
+            sheet("Разрешить управление?","Устройство «"+s.peer+"» увидит весь экран и сможет нажимать кнопки, вставлять текст, листать страницы и открывать приложения. Не вводите пароли во время сеанса. Разрешение действует до отключения.",(dlg,col)->{
                 add(col,button("Разрешить на этот раз",Art.CHECK,primary,onPrimary,()->{
                     dlg.dismiss();consent(s,true);
                 }),20);
@@ -2189,6 +2248,12 @@ public final class MainActivity extends Activity implements Session.Ui {
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
+        if(code==94){
+            Session s=pendingMouse;pendingMouse=null;
+            if(results.length==2&&results[0]==0&&results[1]==0)beginMouse(s);
+            else toast("Для режима мыши нужен доступ к Bluetooth.");
+            return;
+        }
         if(code==85){
             if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startWaiting();
             else {toast("Для фоновых приглашений нужны уведомления");redraw();}
@@ -2205,6 +2270,27 @@ public final class MainActivity extends Activity implements Session.Ui {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==95){
+            if(resultCode<=0)stopMouse(mouse,"Видимость Bluetooth не разрешена.");
+            else toast("Выберите этот Android в AssistiveTouch на iPhone");
+            return;
+        }
+        if(requestCode==EXPORT_LOG){
+            if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
+                android.net.Uri dest=data.getData();
+                Lan.work("export-log",()->{
+                    try{
+                        byte[] report=FlowlyApplication.report(this);
+                        try(java.io.OutputStream out=getContentResolver().openOutputStream(dest,"wt")){
+                            if(out==null)throw new java.io.IOException();
+                            out.write(report);
+                        }
+                        runOnUiThread(()->toast("Отчёт сохранён"));
+                    }catch(Exception e){runOnUiThread(()->toast("Не удалось сохранить отчёт"));}
+                });
+            }
+            return;
+        }
         if(requestCode==928){
             prefs.edit().remove("resumeInstall").apply();
             android.net.Uri uri=pendingInstall;pendingInstall=null;
@@ -2298,7 +2384,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(!s.allowInput&&!s.trusted.isEmpty()&&s.canControl()){
             add(right,button("Разрешить управление",Art.TOUCH,tonal,onTonal,()->{
                 if(!TouchService.available()){accessibilityInfo();return;}
-                sheet("Разрешить управление?","«"+s.peer+"» сможет управлять вашим устройством до завершения этого показа.",(dlg,col)->{
+                sheet("Разрешить управление?","«"+s.peer+"» сможет управлять вашим устройством и вводить текст до завершения этого показа.",(dlg,col)->{
                     add(col,button("Разрешить на этот раз",Art.CHECK,primary,onPrimary,()->{
                         dlg.dismiss();
                         if(Session.active!=s||s.closed||s.phase!=LIVE)return;
@@ -2364,7 +2450,56 @@ public final class MainActivity extends Activity implements Session.Ui {
     }
     private Dialog desktopGuide;
     private RemoteInput viewerInput;
+    private IPhoneMouse mouse;
+    private Session pendingMouse;
+    private Dialog mouseConfirm;
+    private boolean viewingIOS(Session s){
+        return s!=null&&s==Session.active&&!s.closed&&s.phase==WATCH&&watch!=null&&s.link!=null&&s.link.iosSender;
+    }
+    void stopMouse(IPhoneMouse source,String message){
+        if(mouse==null||mouse!=source)return;
+        mouse=null;source.close();
+        if(mouseConfirm!=null){mouseConfirm.dismiss();mouseConfirm=null;}
+        if(viewingIOS(source.session))controlBar(source.session);
+        if(message!=null)toast(message);
+    }
+    void confirmMouse(IPhoneMouse source,String device,Runnable yes){
+        if(source!=mouse||!viewingIOS(source.session))return;
+        mouseConfirm=sheet("Подключить мышь к «"+device+"»?","Убедитесь, что это ваш iPhone или iPad. Касания будут передаваться только выбранному Bluetooth-устройству.",(dlg,col)->{
+            add(col,button("Подключить",Art.TOUCH,primary,onPrimary,()->{dlg.dismiss();yes.run();}),16);
+            add(col,button("Отмена",Art.BACK,tonal,onTonal,()->stopMouse(source,null)),8);
+        });
+        mouseConfirm.setOnCancelListener(d->stopMouse(source,null));
+    }
+    void mouseReady(IPhoneMouse source){
+        if(mouse!=source)return;
+        fullscreen(false);controlBar(source.session);
+        toast("Трекпад включён. Нажмите на значок касания для отключения.");
+    }
+    private void beginMouse(Session s){
+        if(!viewingIOS(s)||s.inputGrant!=0||Build.VERSION.SDK_INT<28)return;
+        if(Build.VERSION.SDK_INT>=31&&(checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED||
+            checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE)!=PackageManager.PERMISSION_GRANTED)){
+            pendingMouse=s;
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.BLUETOOTH_ADVERTISE},94);
+            return;
+        }
+        stopMouse(mouse,null);mouse=new IPhoneMouse(this,s);mouse.start();
+        controlBar(s);
+    }
+    private void chooseMouse(Session s){
+        if(mouse!=null){stopMouse(mouse,"Мышь отключена");return;}
+        sheet("Управление iPhone и iPad","После подключения нажмите на iPhone или iPad «Разрешить на этот сеанс». Затем снова нажмите значок касания здесь и управляйте экраном одним пальцем.",(dlg,col)->{
+            add(col,text("В flowly 2.19.10 на совместимых устройствах с джейлбрейком отдельный сервер, Bluetooth и AssistiveTouch не нужны. Если iOS не разрешает касания, можно продолжить просмотр.",15,muted,450),14);
+            add(col,button("Понятно",Art.TOUCH,primary,onPrimary,dlg::dismiss),18);
+            if(Build.VERSION.SDK_INT>=28){
+                add(col,text("Другой вариант — Bluetooth-трекпад. Включите AssistiveTouch и выберите этот Android в списке устройств Bluetooth на iPhone.",15,muted,450),16);
+                add(col,button("Bluetooth-трекпад",Art.TOUCH,tonal,onTonal,()->{dlg.dismiss();beginMouse(s);}),10);
+            }
+        });
+    }
     private void stopViewerInput(){
+        if(mouse!=null)mouse.release();
         if(viewerInput!=null)viewerInput.stop();
     }
     private void showDesktopGuide(Session s){
@@ -2509,7 +2644,7 @@ public final class MainActivity extends Activity implements Session.Ui {
                 }),new FrameLayout.LayoutParams(MATCH,MATCH));
     }
     private void sendNavigation(Session s,int kind){
-        if(driving&&s.inputGrant!=0)s.sendTouch(new Touch(s.inputGrant,kind,0,new float[0]));
+        if(driving&&!viewingIOS(s)&&s.inputGrant!=0)s.sendTouch(new Touch(s.inputGrant,kind,0,new float[0]));
     }
     private int dock;
     private ScrollView rail;
@@ -2573,7 +2708,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         });
     }
     private void tool(int type,int fg,int bg,String label,Runnable action){
-        int size=d(side?48:Math.min(50,Math.max(33,(getResources().getConfiguration().screenWidthDp-84)/5)));
+        int size=d(side?48:Math.min(50,Math.max(30,(getResources().getConfiguration().screenWidthDp-84)/(driving?6:5))));
         LinearLayout.LayoutParams p=lp(size,size);
         if(controls.getChildCount()>0){if(side)p.topMargin=d(6);else p.leftMargin=d(6);}
         controls.addView(circle(type,fg,bg,label,action),p);
@@ -2602,7 +2737,10 @@ public final class MainActivity extends Activity implements Session.Ui {
             wheelUsed=true;manualRotation=true;
             requestDirection(getResources().getConfiguration().orientation!=Configuration.ORIENTATION_LANDSCAPE);
         });
-        tool(allow?Art.TOUCH:Art.LOCK,allow?overlayText:Color.WHITE,allow?(driving?accent:overlayChip):overlay,
+        if(viewingIOS(s)&&!allow){
+            tool(Art.TOUCH,mouse!=null?overlayText:Color.WHITE,mouse!=null?accent:overlay,
+                mouse!=null?"Отключить мышь":"Управление iPhone и iPad",()->{wheelUsed=true;chooseMouse(s);});
+        }else tool(allow?Art.TOUCH:Art.LOCK,allow?overlayText:Color.WHITE,allow?(driving?accent:overlayChip):overlay,
             driving?"Отключить касания":allow?"Управлять":"Только просмотр",()->{
             wheelUsed=true;
             if(s.inputGrant==0){
@@ -2613,16 +2751,17 @@ public final class MainActivity extends Activity implements Session.Ui {
             driving=!driving;
             if(driving){
                 fullscreen(true);
-                toast(s.link.multi?"Управление включено":"Для мультитача обновите оба устройства");
+                toast(viewingIOS(s)?"Касания включены. Нажимайте и проводите одним пальцем.":s.link.multi?"Управление включено":"Для мультитача обновите оба устройства");
             }else toast("Теперь только просмотр");
             controlBar(s);
         });
+        if(driving&&allow&&s.link.keyboard)tool(Art.KEYBOARD,Color.WHITE,overlay,"Клавиатура",()->keyboard(s));
         tool(full?Art.MINIMIZE:Art.EXPAND,Color.WHITE,overlay,full?"Выйти из полноэкранного режима":"На весь экран",
             ()->{wheelUsed=true;fullscreen(!full);});
         if(!side)tool(Art.SLIDERS,Color.WHITE,overlay,"Параметры просмотра",()->viewerOptions(s));
         if(side){
             tool(Art.SLIDERS,Color.WHITE,overlay,"Параметры просмотра",()->viewerOptions(s));
-            if(driving){
+            if(driving&&!viewingIOS(s)){
                 tool(Art.BACK,Color.WHITE,overlay,s.desktop()?"Esc":"Назад на другом устройстве",()->sendNavigation(s,Touch.BACK));
                 tool(Art.HOME,Color.WHITE,overlay,s.desktop()?"Рабочий стол":"Домой на другом устройстве",()->sendNavigation(s,Touch.HOME));
             }
@@ -2633,8 +2772,8 @@ public final class MainActivity extends Activity implements Session.Ui {
     private void updateLayers(){
         if(topWatch!=null)topWatch.setVisibility(full||side?View.GONE:View.VISIBLE);
         if(controls!=null)controls.setVisibility(full&&!side?View.GONE:View.VISIBLE);
-        if(navigation!=null)navigation.setVisibility(driving&&!full&&!side?View.VISIBLE:View.GONE);
-        if(floating!=null)floating.setVisibility(driving&&full&&!side?View.VISIBLE:View.GONE);
+        if(navigation!=null)navigation.setVisibility(driving&&!viewingIOS(Session.active)&&!full&&!side?View.VISIBLE:View.GONE);
+        if(floating!=null)floating.setVisibility((driving||mouse!=null)&&full&&!side?View.VISIBLE:View.GONE);
     }
     private void positionTools(Session s,int gap,int alignment){
         boolean left=alignment>0;
@@ -2677,11 +2816,15 @@ public final class MainActivity extends Activity implements Session.Ui {
     @Override public void inputChanged(){
         Session s=Session.active;
         if(s==null||s.phase!=WATCH||watch==null)return;
+        if(s.inputGrant!=0&&viewingIOS(s)){
+            pendingMouse=null;
+            stopMouse(mouse,null);
+        }
         if(s.inputGrant!=0&&!inputSeen){
             inputSeen=true;
             fullscreen(false);toast("Доступно управление. Нажмите значок касания.");
         }else if(s.inputGrant==0&&inputSeen){
-            stopViewerInput();driving=false;inputSeen=false;fullscreen(false);toast("Управление отключено на другом устройстве.");
+            if(typing!=null)typing.dismiss();stopViewerInput();driving=false;inputSeen=false;fullscreen(false);toast("Управление отключено на другом устройстве.");
         }
         controlBar(s);
     }
@@ -2891,6 +3034,9 @@ public final class MainActivity extends Activity implements Session.Ui {
         }
         @Override public boolean onTouch(View v,MotionEvent e){
             int event=e.getActionMasked();
+            if(mouse!=null&&mouse.session==session&&mouse.active()){
+                mouse.handle(e,dp);return true;
+            }
             // The same handler must receive the entire gesture. Let View handle
             // both DOWN and UP for local taps so it can toggle the viewing toolbar.
             if(event==MotionEvent.ACTION_DOWN&&held)lift();
@@ -3253,7 +3399,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         Session s=Session.active;
         if(s!=null&&tour!=null){tour.dismiss();tour=null;}
         if(s!=null&&s.monitor){
-            stopViewerInput();viewerInput=null;
+            stopMouse(mouse,null);stopViewerInput();viewerInput=null;
             root.removeAllViews();colors();systemBars(false);inset();
             scaffold(false,false);
             title("Беспроводной монитор","Входящая трансляция доверенного устройства",Art.TV);
@@ -3264,6 +3410,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             return;
         }
         boolean watching=s!=null&&s.phase==WATCH;
+        if(!watching&&typing!=null){typing.dismiss();typing=null;}
         if(!watching&&desktopGuide!=null){desktopGuide.dismiss();desktopGuide=null;}
         if(watching&&watch!=null){resized();return;}
         if(fading!=null&&fading!=s)fading=null;
@@ -3275,7 +3422,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         }
         if(full&&!watching)fullscreen(false);
         if(!watching&&watch!=null){
-            stopViewerInput();viewerInput=null;
+            stopMouse(mouse,null);stopViewerInput();viewerInput=null;
             driving=false;
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         }

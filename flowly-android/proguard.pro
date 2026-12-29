@@ -22,3 +22,6 @@
 -keep class ru.merwleem.flowly.Standby { *; }
 -keep class ru.merwleem.flowly.MonitorActivity { *; }
 -keep class ru.merwleem.flowly.ViewerService { *; }
+
+-keep class ru.merwleem.flowly.FlowlyApplication { *; }
+-keepattributes SourceFile,LineNumberTable

@@ -10,15 +10,25 @@ final class Touch {
     static final int PEN_DOWN=19,PEN_MOVE=20,PEN_UP=21,PEN_HOVER=22,PEN_LEAVE=23,ERASER=2048;
     boolean pen(){return kind>=PEN_DOWN&&kind<=PEN_LEAVE;}
     boolean motion(){return kind==MOVE||kind==PEN_MOVE||kind==PEN_HOVER;}
+    static final int TYPE_TEXT=30;
+    final String text;
+    Touch(long grant,String value){
+        this.grant=grant;kind=TYPE_TEXT;duration=0;xy=new float[0];text=value;
+    }
     final long grant;
     final int kind,duration;
     final float[] xy;
     Touch(long grant,int kind,int duration,float[] points){
-        this.grant=grant;this.kind=kind;this.duration=duration;xy=points.clone();
+        this.grant=grant;this.kind=kind;this.duration=duration;xy=points.clone();text=null;
     }
     private static boolean unit(float x){return x>=0&&x<=1;}
     boolean valid(){
         if(grant==0)return false;
+        if(kind==TYPE_TEXT){
+            if(text==null||text.isEmpty()||text.length()>1024)return false;
+            for(int i=0;i<text.length();i++)if(Character.isISOControl(text.charAt(i)))return false;
+            return true;
+        }
         if(pen())return xy.length==2&&unit(xy[0])&&unit(xy[1])
                 &&duration>=0&&(duration&~ERASER)<=1024
                 &&(kind<PEN_HOVER||(duration&~ERASER)==0);

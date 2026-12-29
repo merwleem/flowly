@@ -14,7 +14,7 @@ final class Art extends View {
     static final int CAST=1,TV=2,HELP=3,BACK=4,ARROW=5,WIFI=6,LOCK=7,STOP=8,REFRESH=9,
             CHECK=10,EXPAND=11,CLOSE=12,PHONE=13,PLAY=14,KEYS=15,DOWN=16,LOGO=17,
             SCREEN=18,MINIMIZE=19,INFO=20,MOON=21,SUN=22,SETTINGS=23,HISTORY=24,ROTATE=25,TOUCH=26,
-            BIN=27,HOME=28,THEME=29,HERO=30,PULSE=31,NAME=32,DETAIL=33,SLIDERS=34,SOUND=35,MUTE=36,PALETTE=37,SPARK=38,PAPER=39,FOLDER=40,LINK=41,PAUSE=42,ALBUM=43,TABLET=44,PC=45,TRANSFER=46;
+            BIN=27,HOME=28,THEME=29,HERO=30,PULSE=31,NAME=32,DETAIL=33,SLIDERS=34,SOUND=35,MUTE=36,PALETTE=37,SPARK=38,PAPER=39,FOLDER=40,LINK=41,PAUSE=42,ALBUM=43,TABLET=44,PC=45,TRANSFER=46,KEYBOARD=47;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     final int type,tint;
     Colors palette;
@@ -325,6 +325,9 @@ final class Art extends View {
             case PHONE:c.drawRoundRect(6,2,18,22,3,3,p);c.drawLine(11,19,13,19,p);break;
             case PAUSE:fill(col);c.drawRoundRect(5,3,10,21,2,2,p);c.drawRoundRect(14,3,19,21,2,2,p);break;
             case PLAY:fill(col);path.moveTo(6,3);path.lineTo(21,12);path.lineTo(6,21);path.close();c.drawPath(path,p);break;
+            case KEYBOARD:
+                c.drawRoundRect(2,5,22,19,3,3,p);c.drawLine(9,16,15,16,p);
+                fill(col);for(int y=0;y<2;y++)for(int x=0;x<5;x++)c.drawCircle(6+x*3,9+y*3,0.84f,p);break;
             case KEYS:
                 fill(col);for(int y=0;y<3;y++)for(int x=0;x<3;x++)c.drawCircle(6+x*6,6+y*6,1.75f,p);break;
             case DOWN:path.moveTo(6,9);path.lineTo(12,15);path.lineTo(18,9);c.drawPath(path,p);break;

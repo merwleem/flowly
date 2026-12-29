@@ -87,6 +87,11 @@ final class Near implements AutoCloseable {
             String[] x=parse(bytes,size);
             if(x==null||!x[4].matches("(?:R|[a-f0-9]{32}):[a-f0-9]{32}"))return;
             Peer p=new Peer(c.getInetAddress().getHostAddress(),x[3],x[2],x[1]);
+            p.direct=p.receipts=true;
+            Peer old=peers.get(p.ip);
+            if(old==null&&peers.size()>=32)return;
+            peers.put(p.ip,p);
+            if(old==null||!p.beacon.equals(old.beacon))events.changed();
             dispatch(p,x[4],()->reply.complete(new byte[]{1}));
         }
         byte[] result=reply.get(port==0?1000:2400,TimeUnit.MILLISECONDS);
@@ -139,7 +144,7 @@ final class Near implements AutoCloseable {
         run(()->{
             try{
                 for(int i=0;i<12&&!stopped&&active.getAsBoolean()&&waiting.get(slot)==item;i++){
-                    if(peer!=null&&peer.direct&&(i==0||i==4)){
+                    if(peer!=null&&(i==0&&peer.direct||i==4&&(peer.direct||peer.receipts))){
                         try{
                             if(exchange(peer,0,packet(payload),1)[0]==1){
                                 acknowledge(slot,item.ticket);return;
@@ -200,7 +205,7 @@ final class Near implements AutoCloseable {
                 p.direct=x[4].equals("H4")||(old!=null&&old.direct&&p.beacon.equals(old.beacon)&&!x[4].startsWith("H"));
                 p.receipts=p.direct||x[4].equals("H3")||(old!=null&&old.receipts&&p.beacon.equals(old.beacon)&&!x[4].equals("H"));
                 peers.put(ip,p);
-                if(old==null||!p.beacon.equals(old.beacon)||!p.name.equals(old.name)||!p.kind.equals(old.kind)){
+                if(old==null||!p.beacon.equals(old.beacon)||!p.name.equals(old.name)||!p.kind.equals(old.kind)||old.direct!=p.direct||old.ios!=p.ios){
                     events.changed();try{emit(a,hello());}catch(Exception ignored){}
                 }
                 String act=x[4];
@@ -229,7 +234,7 @@ final class Near implements AutoCloseable {
         String key=sep<0?act:act.substring(0,sep);
         String k=p.ip+"|"+p.beacon+"|"+act;
         long nowNs=System.nanoTime();
-        recent.values().removeIf(t->nowNs-t>15000000000L);
+        recent.values().removeIf(t->nowNs-t>30000000000L);
         if(recent.containsKey(k)){ack.run();return;}
         if(recent.size()>=64||stopped)return;
         events.invite(p,key,()->{

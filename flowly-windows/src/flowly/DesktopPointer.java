@@ -12,6 +12,10 @@ final class DesktopPointer {
     private boolean down,drag,two,moved;
     private InkPen pen;
     private Rectangle pixels;
+    private final DesktopKeyboard keyboard;
+    synchronized void text(long id,String text){
+        if(!down)keyboard.send(id,new Rectangle(pixels),text);
+    }
     private volatile long inkUntil;
     private long retryAt;
     private volatile long inkStatusUntil;
@@ -27,6 +31,7 @@ final class DesktopPointer {
     DesktopPointer(Flow owner, GraphicsDevice primary)throws AWTException{
         this.owner=owner;area=owner.display==null?primary.getDefaultConfiguration().getBounds():owner.display.area;
         pixels=owner.display==null?DisplayTarget.primaryPixels(primary):area;
+        keyboard=new DesktopKeyboard(owner,this);
         robot=new Robot(primary);robot.setAutoDelay(0);
         Net.work(()->{
             while(!owner.closed&&owner.pointer==null&&owner.controlApproved){
@@ -46,6 +51,7 @@ final class DesktopPointer {
     private int x(float n){return area.x+Math.round(n*(area.width-1));}
     private int y(float n){return area.y+Math.round(n*(area.height-1));}
     synchronized void reset(){
+        keyboard.cancel();
         if(pen!=null)pen.cancel();
         inkUntil=0;
         if(drag)robot.mouseRelease(left);
@@ -164,8 +170,10 @@ final class DesktopPointer {
         }
         if(drag)move(px,py);
         if(e.kind==Touch.UP){
-            if(!drag){move(startX,startY);click(now-started>=540000000L?right:left);}
+            boolean tap=!drag&&now-started<540000000L;
+            if(!drag){move(startX,startY);click(tap?left:right);}
             reset();
+            if(tap&&owner.link.keyboard)keyboard.tap(e.grant,new Rectangle(pixels));
         }
     }
 }

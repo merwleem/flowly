@@ -211,6 +211,11 @@ final class Flow {
                 else if(t==Link.HIDE||t==Link.SHOW){
                     lastPaint=System.nanoTime();media.needKey=true;
                     paused=t==Link.HIDE;DesktopPointer ptr=pointer;if(paused&&ptr!=null)ptr.reset();
+                }else if(t==Link.TEXT&&link.keyboard){
+                    long id=link.in.readLong();
+                    String text=link.in.readUTF();
+                    DesktopPointer ptr=pointer;
+                    if(ptr!=null&&controlApproved&&!closed&&!paused&&id!=0&&id==grant)ptr.text(id,text);
                 }else if(t==Link.GESTURE&&link.controlsSupported){
                     Touch msg=Touch.read(link.in);DesktopPointer ptr=pointer;
                     if(ptr!=null&&grant!=0&&msg.grant==grant)ptr.apply(msg);
@@ -221,7 +226,7 @@ final class Flow {
         stop("Зритель отключился");
     }
     void hello(Link ch)throws Exception{
-        String other=ch.names("\u200b"+Net.name,wired);if(!ch.peerType.isEmpty())App.pref.put("kind."+other,ch.peerType);
+        String other=ch.names("\u200b"+Net.name,wired,host&&!files&&!DesktopOS.MAC);if(!ch.peerType.isEmpty())App.pref.put("kind."+other,ch.peerType);
         if(ch.ios){
             sound=false;
             if(!wired&&host)socket.setSendBufferSize(ch.fastIos?32768:65536);

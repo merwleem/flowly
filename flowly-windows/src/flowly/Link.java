@@ -15,7 +15,9 @@ final class Link implements Closeable {
     static final int MAGIC=0x50524c31, MAX_FRAME=6*1024*1024;
     static final int PING=1, WAIT=2, CONFIG=3, FRAME=4, DENY=5, END=6, CANCEL=7, CONTROL=8, GESTURE=9, AUDIO=10, HIDE=11, SHOW=12,
             MIRROR=13, EXTEND=14, MONITOR_ERROR=15, DESKTOP_START=16, PAINTED=17, COMPAT=18,
-            STILL=19, IDENTIFY=20, VIDEO_ERROR=21, USB_RECEIVED=22;
+            STILL=19, IDENTIFY=20, VIDEO_ERROR=21, USB_RECEIVED=22, TEXT=23, NO_EDITOR=24;
+    private static final String V_TEXT="\020\026";
+    boolean keyboard;
     // v1.0 removes all control characters from the authenticated name field.
     // These two extension bytes therefore also work with view-only v1.0 peers.
     private static final String V11="\036\002";
@@ -238,19 +240,29 @@ final class Link implements Closeable {
     void receivedVideo()throws IOException{if(usb!=null)signal(USB_RECEIVED);}
     boolean readyVideo(int waitMs)throws IOException{return usb==null||usb.reserve(waitMs);}
     String names(String name)throws IOException{return names(name,false);}
-    String names(String name,boolean cable) throws IOException {
-        byte[] b=(name+V_FAST+(cable?V_USB:V_INK)).getBytes("UTF-8");
+    private void writeName(String name,boolean cable) throws IOException {
+        byte[] b=(name+(keyboard?V_TEXT:V_FAST)+(cable?V_USB:V_INK)).getBytes("UTF-8");
         out.writeShort(b.length);
         out.write(b);
         out.flush();
+    }
+    String names(String name,boolean cable)throws IOException{return names(name,cable,false);}
+    String names(String name,boolean cable,boolean offerText)throws IOException{
+        // Viewers send first. Keep the original contiguous fast-video suffix
+        // for iOS and older peers that don't negotiate Android text input.
+        if(!offerText)writeName(name,cable);
         int n=in.readUnsignedShort();
         if(n<1||n>192)throw new IOException("Bad name");
-        b=new byte[n];
+        byte[] b=new byte[n];
         in.readFully(b);
         String rawName=new String(b,"UTF-8");
         ios=rawName.endsWith(IOS+V212)||rawName.endsWith(IOS+V_USB);
         fastIos=rawName.endsWith(V_FAST+IOS+V212)||rawName.endsWith(V_FAST+IOS+V_USB);
         peerType=rawName.startsWith("\u200b")?"pc":rawName.startsWith("\u200c")?"tablet":rawName.startsWith("\u200d")?"phone":"";
+        if(offerText){
+            keyboard=("tablet".equals(peerType)||"phone".equals(peerType))&&rawName.endsWith(V_TEXT+(cable?V_USB:V_INK));
+            writeName(name,cable);
+        }
         if(fastIos)usb=new VideoWindow(2);
         else if(cable&&rawName.endsWith(V_USB))usb=new VideoWindow();
         inkV2=rawName.endsWith(V_INK);

@@ -35,6 +35,7 @@ unzip -joq win/adb.zip '*/adb.exe' '*/AdbWinApi.dll' '*/AdbWinUsbApi.dll' -d win
 cp win/adb-sbom.json win/dist/legal/
 cp flowly-windows/adb-notices.txt win/dist/legal/
 bash flowly-windows/driver/package.sh
+x86_64-w64-mingw32-gcc -std=gnu11 -O2 -Wall -shared -s -o win/dist/flowly-keyboard.dll flowly-windows/keyboard.c -lole32 -loleaut32 -lshell32 -luuid -luser32
 if [ ! -d win/dist/runtime ]; then
  unzip -q win/jre.zip -d win
  mv win/zulu21.54.201-ca-jre21.0.13.1-win_x64 win/dist/runtime

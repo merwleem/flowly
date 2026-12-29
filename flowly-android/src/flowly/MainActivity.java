@@ -27,7 +27,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     private static final String[] STYLES={"Стандартная","Выразительная","Пастельная","Монохромная"};
     private static final String[] ORIENTATION={"Как в системе","По ориентации видео","Всегда горизонтально"};
     private LinearLayout navigation;
-    private View floating;
+    private View floating,keyboardShortcut;
     private TextView statsChip;
     private void draggable(View grip,java.util.function.Supplier<View> panel){
         grip.setOnTouchListener(new View.OnTouchListener(){
@@ -1542,18 +1542,21 @@ public final class MainActivity extends Activity implements Session.Ui {
     private Dialog typing;
     private void keyboard(Session s){
         final long grant=s.inputGrant;
-        if(grant==0||!driving||!s.link.keyboard)return;
+        if(Session.active!=s||s.closed||s.phase!=WATCH||grant==0||!s.link.keyboard)return;
+        if(!driving){toast("Включите управление значком касания и выберите поле ввода.");return;}
+        if(typing!=null&&typing.isShowing())return;
         typing=sheet("Клавиатура","Сначала коснитесь поля на другом устройстве. После отправки текст вставится в него. Пароли не поддерживаются.",(dlg,col)->{
             dlg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             EditText field=new EditText(this);
             field.setSaveEnabled(false);field.setSingleLine();field.setHint("Текст");
+            field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
             field.setTextColor(ink);field.setHintTextColor(muted);field.setBackground(round(soft,17));
             field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1024)});
             field.setImeOptions(EditorInfo.IME_ACTION_SEND|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
             pad(field,15,16);add(col,field,14);
             Runnable submit=()->{
                 if(!dlg.isShowing())return;
-                if(Session.active!=s||s.phase!=WATCH||!driving||s.inputGrant!=grant){dlg.dismiss();return;}
+                if(Session.active!=s||s.closed||s.phase!=WATCH||!driving||s.inputGrant!=grant){dlg.dismiss();return;}
                 Touch msg=new Touch(grant,field.getText().toString());
                 if(!msg.valid()){field.setError("Введите одну строку текста");return;}
                 s.sendTouch(msg);field.setText("");dlg.dismiss();
@@ -1920,7 +1923,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,option(Art.DETAIL,"Журнал сбоев","Сохранить или отправить .txt",true,true,this::diagnostics),8);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.19.10",14,muted,450),24);
+        add(right,center("flowly  ·  2.19.12",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1985,7 +1988,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         });
     }
     private void about(){
-        sheet("О программе","flowly 2.19.10  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.19.12  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -2490,7 +2493,7 @@ public final class MainActivity extends Activity implements Session.Ui {
     private void chooseMouse(Session s){
         if(mouse!=null){stopMouse(mouse,"Мышь отключена");return;}
         sheet("Управление iPhone и iPad","После подключения нажмите на iPhone или iPad «Разрешить на этот сеанс». Затем снова нажмите значок касания здесь и управляйте экраном одним пальцем.",(dlg,col)->{
-            add(col,text("В flowly 2.19.10 на совместимых устройствах с джейлбрейком отдельный сервер, Bluetooth и AssistiveTouch не нужны. Если iOS не разрешает касания, можно продолжить просмотр.",15,muted,450),14);
+            add(col,text("Начиная с flowly 2.19.10 на совместимых устройствах с джейлбрейком отдельный сервер, Bluetooth и AssistiveTouch не нужны. Если iOS не разрешает касания, можно продолжить просмотр.",15,muted,450),14);
             add(col,button("Понятно",Art.TOUCH,primary,onPrimary,dlg::dismiss),18);
             if(Build.VERSION.SDK_INT>=28){
                 add(col,text("Другой вариант — Bluetooth-трекпад. Включите AssistiveTouch и выберите этот Android в списке устройств Bluetooth на iPhone.",15,muted,450),16);
@@ -2511,6 +2514,7 @@ public final class MainActivity extends Activity implements Session.Ui {
             if(s.link.penInput)add(col,option(Art.TOUCH,"Перо и нажим","Рисуйте активным стилусом. Если он работает как мышь, включите «Режим пера Windows Ink» в параметрах просмотра. В графическом редакторе выберите Windows Ink и кисть с чувствительностью к нажиму.",false,false,null),4);
             add(col,option(Art.DOWN,"Прокрутка","Ведите двумя пальцами вверх или вниз.",false,false,null),4);
             add(col,option(Art.EXPAND,"Масштаб","Сведите или разведите два пальца. Работает в программах с поддержкой Ctrl и колеса мыши.",false,true,null),4);
+            if(s.link.keyboard)add(col,text("Коснитесь поля ввода для вызова экранной клавиатуры Windows. Чтобы набрать строку на этом устройстве, нажмите значок клавиатуры.",14,muted,450),14);
             add(col,text("Стрелка — Esc, домик — показать рабочий стол. Кнопка с ползунками возвращает панель.",14,muted,450),14);
             add(col,button("Понятно",Art.CHECK,primary,onPrimary,dlg::dismiss),18);
         });
@@ -2604,10 +2608,20 @@ public final class MainActivity extends Activity implements Session.Ui {
                 ()->sendNavigation(s,Touch.HOME)),lp(d(46),d(46)));
         FrameLayout.LayoutParams navParams=new FrameLayout.LayoutParams(WRAP,WRAP,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         navParams.bottomMargin=d(72);watch.addView(navigation,navParams);
-        floating=circle(Art.SLIDERS,overlayText,accent,"Показать кнопки управления",()->fullscreen(false));
-        FrameLayout.LayoutParams floatParams=new FrameLayout.LayoutParams(d(48),d(48),Gravity.END|Gravity.CENTER_VERTICAL);
-        draggable(floating,()->floating);
-        floatParams.rightMargin=d(8);watch.addView(floating,floatParams);
+        // When the video fills the screen the regular toolbar is hidden.
+        // Keep both shortcuts together so dragging one cannot cover the other.
+        LinearLayout shortcuts=column();
+        floating=shortcuts;
+        View reveal=circle(Art.SLIDERS,overlayText,accent,"Показать кнопки управления",()->fullscreen(false));
+        shortcuts.addView(reveal,lp(d(48),d(48)));
+        draggable(reveal,()->shortcuts);
+        keyboardShortcut=circle(Art.KEYBOARD,overlayText,accent,"Клавиатура",()->keyboard(s));
+        LinearLayout.LayoutParams keys=lp(d(48),d(48));
+        keys.topMargin=d(8);
+        shortcuts.addView(keyboardShortcut,keys);
+        draggable(keyboardShortcut,()->shortcuts);
+        FrameLayout.LayoutParams floatParams=new FrameLayout.LayoutParams(WRAP,WRAP,Gravity.END|Gravity.CENTER_VERTICAL);
+        floatParams.setMarginEnd(d(8));watch.addView(shortcuts,floatParams);
         controlBar(s);
         appear(topWatch,-18,0,.96f);appear(controls,24,55,.94f);
         if(s.inputGrant!=0)inputChanged();
@@ -2674,6 +2688,11 @@ public final class MainActivity extends Activity implements Session.Ui {
                         toast(ink?"Автоопределение пера":"Windows Ink для всех касаний");
                     }),10);
             }
+            if(s.inputGrant!=0&&s.link.keyboard){
+                add(col,button("Клавиатура",Art.KEYBOARD,tonal,onTonal,()->{dlg.dismiss();keyboard(s);}),10);
+            }else if(s.desktop()&&!s.link.keyboard){
+                add(col,text("Этот компьютер не поддерживает ввод с планшета. Для Windows нужна версия flowly 2.19.12 или новее.",14,muted,450),12);
+            }
             section(col,"Размер изображения",12);
             String[] hints={"Весь экран с сохранением пропорций","Без полос, края обрезаются","Без полос, пропорции изменятся"};
             for(int i=0;i<3;i++){
@@ -2708,13 +2727,13 @@ public final class MainActivity extends Activity implements Session.Ui {
         });
     }
     private void tool(int type,int fg,int bg,String label,Runnable action){
-        int size=d(side?48:Math.min(50,Math.max(30,(getResources().getConfiguration().screenWidthDp-84)/(driving?6:5))));
+        int size=d(side?48:Math.min(50,Math.max(30,(getResources().getConfiguration().screenWidthDp-84)/6)));
         LinearLayout.LayoutParams p=lp(size,size);
         if(controls.getChildCount()>0){if(side)p.topMargin=d(6);else p.leftMargin=d(6);}
         controls.addView(circle(type,fg,bg,label,action),p);
     }
     private void controlBar(Session s){
-        if(controls==null||s.phase!=WATCH)return;
+        if(controls==null||keyboardShortcut==null||s.phase!=WATCH)return;
         controls.removeAllViews();
         controls.setOrientation(side?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         final boolean horizontalDots=side;
@@ -2755,7 +2774,9 @@ public final class MainActivity extends Activity implements Session.Ui {
             }else toast("Теперь только просмотр");
             controlBar(s);
         });
-        if(driving&&allow&&s.link.keyboard)tool(Art.KEYBOARD,Color.WHITE,overlay,"Клавиатура",()->keyboard(s));
+        boolean keyboardAllowed=allow&&s.link.keyboard;
+        if(keyboardAllowed)tool(Art.KEYBOARD,Color.WHITE,overlay,"Клавиатура",()->keyboard(s));
+        keyboardShortcut.setVisibility(keyboardAllowed&&driving?View.VISIBLE:View.GONE);
         tool(full?Art.MINIMIZE:Art.EXPAND,Color.WHITE,overlay,full?"Выйти из полноэкранного режима":"На весь экран",
             ()->{wheelUsed=true;fullscreen(!full);});
         if(!side)tool(Art.SLIDERS,Color.WHITE,overlay,"Параметры просмотра",()->viewerOptions(s));
@@ -3443,7 +3464,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         lastScreen=screen;pageScroll=null;
         usbPrompt=null;usbHint=null;syncCable();
         root.removeAllViews();
-        pin=null;ip=null;clock=null;resolution=null;statsChip=null;watch=null;display=null;still=null;pictureStatus=null;controls=null;topWatch=null;navigation=null;floating=null;soundControl=null;
+        pin=null;ip=null;clock=null;resolution=null;statsChip=null;watch=null;display=null;still=null;pictureStatus=null;controls=null;topWatch=null;navigation=null;floating=null;keyboardShortcut=null;soundControl=null;
         colors();systemBars(watching);inset();
         if((s!=null&&!s.closed)||(drop!=null&&!drop.stopped))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

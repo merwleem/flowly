@@ -26,7 +26,11 @@ final class Touch {
         if(grant==0)return false;
         if(kind==TYPE_TEXT){
             if(text==null||text.isEmpty()||text.length()>1024)return false;
-            for(int i=0;i<text.length();i++)if(Character.isISOControl(text.charAt(i)))return false;
+            for(int i=0;i<text.length();){
+                int c=text.codePointAt(i);
+                if(Character.isISOControl(c)||(c>=0xd800&&c<=0xdfff))return false;
+                i+=Character.charCount(c);
+            }
             return true;
         }
         if(pen())return xy.length==2&&unit(xy[0])&&unit(xy[1])

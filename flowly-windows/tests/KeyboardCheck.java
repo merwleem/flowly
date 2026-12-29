@@ -23,6 +23,7 @@ public final class KeyboardCheck {
                     link.tls.setSoTimeout(6000);
                     if(!"Android".equals(link.names("\u200bWindows",cable,enabled))||link.keyboard!=enabled||
                             !link.controlsSupported||!link.inkV2||(link.usb!=null)!=cable)throw new AssertionError();
+                    if(link.in.readUnsignedByte()!=Link.PING)throw new AssertionError("Rejected text on wire");
                     if(enabled){
                         link.control(42);
                         if(link.in.readUnsignedByte()!=Link.TEXT||link.in.readLong()!=42)throw new AssertionError();

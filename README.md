@@ -11,7 +11,7 @@
 | Mac с чипом Apple M1 или новее | [macOS 12.3+ · Apple Silicon](https://github.com/merwleem/flowly/releases/download/v2.19.3/flowly-2.19.3-macOS-arm64.zip) |
 | Mac с процессором Intel | [macOS 12.3+ · Intel](https://github.com/merwleem/flowly/releases/download/v2.19.3/flowly-2.19.3-macOS-x86_64.zip) |
 | Windows 10/11 x64 | [Установщик 2.19.13](https://github.com/merwleem/flowly/releases/download/v2.19.13/flowly-2.19.13-Windows-x64-Setup.exe) |
-| Android 8+ | [Stable 2.19.12](https://github.com/merwleem/flowly/releases/download/v2.19.12/flowly-2.19.12-stable.apk) |
+| Android 8+ | [Stable 2.19.14](https://github.com/merwleem/flowly/releases/download/v2.19.14/flowly-2.19.14-stable.apk) |
 | iPhone и iPad с джейлбрейком | [Rootful](https://github.com/merwleem/flowly/releases/download/v2.19.10/flowly-2.19.10-iOS-arm64-rootful.deb) · [iOS 15 rootless](https://github.com/merwleem/flowly/releases/download/v2.19.10/flowly-2.19.10-iOS15-arm64-rootless.deb) · [Legacy iOS 6–10](https://github.com/merwleem/flowly/releases/download/v2.19.7/flowly-2.19.7-iOS6-10-Legacy.deb) |
 
 Сборки для Mac и iOS тестовые. На Mac распакуй ZIP и перенеси flowly в «Программы». [Первый запуск и разрешения macOS](flowly-macos/README.md). Для iPhone 6 с iOS 12.5.8 нужен **rootful**. [Инструкция для iOS](flowly-ios/README.md).

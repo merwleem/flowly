@@ -1,3 +1,4 @@
+#import "Diagnostics.h"
 #import "Overlay.h"
 #import "Near.h"
 #import "Settings.h"
@@ -26,20 +27,20 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
 @implementation Home {
     FlowTheme *_theme;
     FlowSettings *_settings;
-    FlowChoices *_tabs,*_ports;
+    FlowChoices *_tabs;
+    UIImageView *_chrome;
     UIView *_paper,*_hero,*_recordButton;
     NSLayoutConstraint *_heroHeight;
     UIScrollView *_scroll;
-    UIStackView *_header,*_columns,*_left,*_right,*_devices,*_vncOptions;
-    UITextField *_ip,*_pin,*_vncPassword;
+    UIStackView *_header,*_columns,*_left,*_right,*_devices;
+    UITextField *_ip,*_pin;
     UILabel *_status;
     UIButton *_alternate;
-    UISwitch *_vnc;
     Near *_near;
     NSDictionary *_peers;
     Overlay *_overlay;
     Viewer *_viewer;
-    Broadcast *_broadcast;
+    Broadcast *_broadcast,*_pendingChoice;
     RPBroadcastController *_legacy;
     Connection _medium;
     Role _role;
@@ -67,7 +68,15 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
     [self foreground];
 }
 -(BOOL)busy{return _viewer||_broadcast||_legacy.isBroadcasting||_legacyLoading;}
--(void)background{[_near stop];if(_viewer)[self stop];}
+-(void)background{
+    [_near stop];
+    if(_viewer)[self stop];
+    // iOS 10 ReplayKit can only share the current application.
+    if(@available(iOS 11.0,*)){}else if(_broadcast&&_legacy.isBroadcasting){
+        [_broadcast revoke];
+        [self finishBroadcast];
+    }
+}
 -(void)foreground{
     [_broadcast refresh];
     if(_medium!=Cable&&!self.busy)[_near start];else [_near stop];
@@ -108,16 +117,19 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
         [self.view addSubview:self->_tabs];[self render:0];
         [self.view layoutIfNeeded];self->_scroll.contentOffset=offset;
         [self setNeedsStatusBarAppearanceUpdate];
-        writeProtected(@{@"mode":@(t.mode),@"seed":@(t.seed)},sharedFile(@"colors.plist"));
+        writeProtected(@{@"mode":@(t.mode),@"seed":@(t.seed),@"classic":@(t.classic)},sharedFile(@"colors.plist"));
     };
     if(animated&&motionEnabled())[UIView transitionWithView:self.view duration:.22 options:UIViewAnimationOptionTransitionCrossDissolve animations:update completion:nil];
     else update();
     _changing=NO;
 }
 -(UIStatusBarStyle)preferredStatusBarStyle{
-    if(_theme.dark||_scroll.hidden)return UIStatusBarStyleLightContent;
+    if(!_theme||_theme.classic||_theme.dark||_scroll.hidden)return UIStatusBarStyleLightContent;
     if(@available(iOS 13.0,*))return UIStatusBarStyleDarkContent;
     return UIStatusBarStyleDefault;
+}
+-(void)viewDidAppear:(BOOL)animated{
+    [super viewDidAppear:animated];[self setNeedsStatusBarAppearanceUpdate];
 }
 -(BOOL)prefersStatusBarHidden{return _scroll.hidden;}
 -(void)viewDidLayoutSubviews{
@@ -132,6 +144,7 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
     CGFloat w=MAX(1,MIN(wide?1056:504,width-2*edge)),x=CGRectGetMidX(frame)-w/2;
     CGFloat top=compact?50:64,foot=_tabs.hidden?0:compact?62:80;
     _header.frame=CGRectMake(x,frame.origin.y,w,top);
+    _chrome.frame=CGRectMake(-x,-frame.origin.y,bounds.size.width,top+frame.origin.y);
     _scroll.frame=CGRectMake(frame.origin.x,frame.origin.y+top,width,MAX(0,h-top-foot));
     _columns.axis=wide?UILayoutConstraintAxisHorizontal:UILayoutConstraintAxisVertical;
     _columns.alignment=wide?UIStackViewAlignmentTop:UIStackViewAlignmentFill;
@@ -148,6 +161,10 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
     _tabs.frame=CGRectMake(CGRectGetMidX(frame)-tabW/2,CGRectGetMaxY(frame)-tabH-(compact?4:10),tabW,tabH);
     [_overlay fit:bounds.size];
 }
+-(void)shareReport:(UIButton *)sender{flowExport(self,sender);}
+-(void)clearReport:(UIButton *)sender{
+    [sender setTitle:flowClear()?@"Журнал очищен":@"Не удалось очистить" forState:UIControlStateNormal];
+}
 -(UIButton *)button:(NSString *)title icon:(FlowIcon)icon style:(FlowStyle)style action:(SEL)action{
     return [_theme button:title icon:icon style:style target:self action:action];
 }
@@ -157,9 +174,9 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
     if(_help||(!_showSettings&&_medium!=ChooseConnection&&!self.busy)){
         mark=[self button:@"" icon:BackIcon style:SoftButton action:@selector(back)];mark.accessibilityLabel=@"Назад";
     }else{
-        UIImageView *face=[[UIImageView alloc]initWithImage:[UIImage imageNamed:@"FollyFace"]];
-        face.backgroundColor=rgb(blend(_theme.seed,0x211735,_theme.dark?.3:.12));
-        face.layer.cornerRadius=15;face.clipsToBounds=YES;face.contentMode=UIViewContentModeScaleAspectFit;
+        UIImageView *face=[[UIImageView alloc]initWithImage:(_theme.classic?flowBadge(_theme.seed):[UIImage imageNamed:@"FollyFace"])];
+        face.backgroundColor=_theme.classic?UIColor.clearColor:rgb(blend(_theme.seed,0x202020,_theme.dark?.3:.12));
+        face.layer.cornerRadius=_theme.classic?9:15;face.clipsToBounds=YES;face.contentMode=UIViewContentModeScaleAspectFit;
         [face.widthAnchor constraintEqualToConstant:42].active=YES;tall(face,42);
         face.isAccessibilityElement=YES;face.accessibilityLabel=@"Белый зайчик Фолли";mark=face;
         if(motionEnabled()&&!_showSettings){
@@ -175,12 +192,21 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
         UIButton *help=[self button:@"" icon:HelpIcon style:SoftButton action:@selector(help)];
         help.accessibilityLabel=@"Как подключиться";[_header addArrangedSubview:help];
     }
+    _chrome=nil;
+    if(_theme.classic){
+        UIColor *base=rgb(chromeColor(_theme.seed));
+        _chrome=[[UIImageView alloc]initWithImage:retroGlass(base)];
+        _chrome.layer.shadowOffset=CGSizeMake(0,2);_chrome.layer.shadowOpacity=.24;_chrome.layer.shadowRadius=2;
+        [_header insertSubview:_chrome atIndex:0];title.textColor=UIColor.whiteColor;
+        title.shadowColor=[UIColor colorWithWhite:0 alpha:.48];title.shadowOffset=CGSizeMake(0,-1);
+        title.textAlignment=NSTextAlignmentCenter;
+    }
     [self.view addSubview:_header];
 }
 -(void)render:(NSInteger)direction{
     [self.view endEditing:YES];
     if(_ip)_deviceIP=_ip.text;
-    _settings=nil;_ip=_pin=_vncPassword=nil;_vnc=nil;_vncOptions=nil;_ports=nil;
+    _settings=nil;_ip=_pin=nil;
     _recordButton=nil;_alternate=nil;_devices=nil;_hero=nil;_heroHeight=nil;
     [_columns removeFromSuperview];_columns=column(14);_left=column(12);_right=column(11);
     [_columns addArrangedSubview:_left];[_columns addArrangedSubview:_right];[_scroll addSubview:_columns];
@@ -190,9 +216,12 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
     if(_help)[self guide];
     else if(_showSettings){
         _settings=[[FlowSettings alloc]initWithTheme:_theme left:_left right:_right];
+        [_right addArrangedSubview:[_theme hint:@"Журнал сбоев хранится на устройстве. Отчёт можно отправить @merwleem в Telegram."]];
+        [_right addArrangedSubview:[self button:@"Поделиться отчётом .txt" icon:ShareLogIcon style:TonalButton action:@selector(shareReport:)]];
+        [_right addArrangedSubview:[self button:@"Очистить журнал" icon:TrashIcon style:SoftButton action:@selector(clearReport:)]];
         __weak Home *weak=self;
         _settings.changed=^(NSString *key){
-            if([key isEqual:@"appearance"]||[key isEqual:@"accent"])[weak applyTheme:YES];
+            if([key isEqual:@"appearance"]||[key isEqual:@"classic"]||[key isEqual:@"accent"])[weak applyTheme:YES];
             else if([key isEqual:@"private"]||[key isEqual:@"deviceName"])[weak foreground];
         };
     }else if(_broadcast)[self broadcastPage];
@@ -281,7 +310,7 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
         @"На другом устройстве выберите «Запросить экран» и введите IP и код.":@"На отправителе выберите «Показать свой экран» и создайте код.";
     [self title:@[@"",@"Запросить экран",@"Показать свой экран",@"Второй монитор"][_role] detail:detail];
     if(_role==Extend)[_left addArrangedSubview:[_theme hint:@"На ПК установите драйвер flowly и выберите режим «Расширить»."]];
-    if(send)[_left addArrangedSubview:[_theme hint:@"Зритель с кодом увидит экран и уведомления. Остановить показ можно через красный индикатор iOS."]];
+    if(send)[_left addArrangedSubview:[_theme hint:@"Зритель с кодом увидит экран и уведомления. После подключения вы сможете отдельно разрешить касания."]];
     if(usb){
         if(@available(iOS 12.0,*)){}else if(send){[self legacyOption];return;}
         FlowChoices *method=[[FlowChoices alloc]initWithTheme:_theme titles:@[@"Создать код",@"Ввести код ПК"] icons:nil selected:_pcCode?1:0];
@@ -299,29 +328,12 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
         _pin=[_theme field:@"Код из 6 цифр" type:UIKeyboardTypeNumberPad];_pin.secureTextEntry=YES;[_right addArrangedSubview:_pin];
     }
     if(send){
-        if(@available(iOS 12.0,*))[self controlOptions];
+        if(@available(iOS 12.0,*)){}
         else {[self legacyOption];return;}
     }
     NSString *title=send?(_pcCode?@"Подготовить показ":@"Получить код"):usb&&!_pcCode?@"Создать код USB":@"Подключиться";
     [_right addArrangedSubview:[self button:title icon:send?CastIcon:ArrowIcon style:PrimaryButton action:@selector(run)]];
     if(send&&!_pcCode)[self legacyOption];
-}
--(void)controlOptions{
-    _vnc=[UISwitch new];_vnc.onTintColor=_theme.primary;_vnc.accessibilityLabel=@"Подготовить управление с ПК";
-    [_vnc addTarget:self action:@selector(controlOption:) forControlEvents:UIControlEventValueChanged];
-    UILabel *label=[_theme text:@"Управление с ПК" size:16 weight:UIFontWeightSemibold color:_theme.ink];
-    _vncOptions=column(10);_vncOptions.hidden=YES;
-    [_vncOptions addArrangedSubview:[_theme hint:@"Экспериментально. Нужен отдельный VNC-сервер с паролем, доступный только на 127.0.0.1. Не открывайте порт в сеть. После подключения разрешите мышь здесь, на устройстве."]];
-    _ports=[[FlowChoices alloc]initWithTheme:_theme titles:@[@"Порт 5900",@"Порт 5901"] icons:nil selected:0];
-    [_vncOptions addArrangedSubview:_ports];
-    _vncPassword=[_theme field:@"Пароль VNC · 8 знаков" type:UIKeyboardTypeASCIICapable];
-    _vncPassword.secureTextEntry=YES;[_vncOptions addArrangedSubview:_vncPassword];
-    [_right addArrangedSubview:[_theme card:@[row(@[label,_vnc],8),_vncOptions]]];
-}
--(void)controlOption:(UISwitch *)sender{
-    if(!sender.on){_vncPassword.text=@"";[_vncPassword resignFirstResponder];}
-    _vncOptions.hidden=!sender.on;[self.view setNeedsLayout];[self.view layoutIfNeeded];
-    if(sender.on)[_scroll scrollRectToVisible:[_vncOptions convertRect:_vncOptions.bounds toView:_scroll] animated:motionEnabled()];
 }
 -(void)updateNearby{
     if(!_devices)return;
@@ -348,13 +360,8 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
     NSString *code=_pin?[_pin.text stringByReplacingOccurrencesOfString:@" " withString:@""]:newCode();
     if(!validCode(code)){[self info:@"Нужны шесть цифр кода."];return;}
     if(send){
-        NSString *password=_vnc.on?_vncPassword.text:nil;
-        if(_vnc.on&&(password.length!=8||[password rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithRange:NSMakeRange(33,94)] invertedSet]].location!=NSNotFound)){
-            [self info:@"Нужен пароль VNC из 8 печатных знаков ASCII без пробелов."];return;
-        }
-        _broadcast=[[Broadcast alloc]initWithCode:code usb:usb pcCode:_pcCode port:_ports.index?5901:5900 password:password];
-        _vncPassword.text=@"";
-        if(!_broadcast){[self info:@"Недоступна общая группа ReplayKit. Попробуйте «Через меню ReplayKit» с кодом на телефоне."];return;}
+        _broadcast=[[Broadcast alloc]initWithCode:code usb:usb pcCode:_pcCode chooser:NO];
+        if(!_broadcast){[self info:@"Недоступна общая группа ReplayKit. Для просмотра выберите «Через меню ReplayKit»."];return;}
         __weak Home *weak=self;
         _broadcast.changed=^{[weak broadcastChanged];};
         _message=nil;[_near stop];[self render:1];return;
@@ -388,8 +395,11 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
     [self foreground];[self setNeedsStatusBarAppearanceUpdate];
 }
 -(void)broadcastChanged{
+    if(!_broadcast)return;
     if([_broadcast.state isEqual:@"expired"]||[_broadcast.state isEqual:@"ended"]){
-        BOOL expired=[_broadcast.state isEqual:@"expired"];_broadcast=nil;_message=nil;
+        BOOL expired=[_broadcast.state isEqual:@"expired"];_broadcast=nil;
+        if(_legacy.isBroadcasting)[_legacy finishBroadcastWithHandler:^(NSError *e){}];
+        _legacy=nil;_message=nil;
         [self render:-1];[self foreground];[self info:expired?@"Срок подключения истёк. Проверьте индикатор записи iOS.":@"Показ завершён."];
     }else{_message=nil;[self render:0];}
 }
@@ -397,11 +407,12 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
     NSString *state=_broadcast.state;
     BOOL ticket=[state isEqual:@"ticket"],waiting=[state isEqual:@"waiting"];
     [self title:ticket?@"Начните трансляцию":waiting?@"Ждём зрителя":@"Идёт показ" detail:
-        ticket?@"Нажмите кнопку записи и выберите flowly в течение 2 минут.":@"Чтобы завершить показ, нажмите красный индикатор записи iOS."];
+        ticket&&_legacy?@"Ждём запуска flowly через ReplayKit…":ticket?@"Нажмите кнопку записи и выберите flowly в течение 2 минут.":@"Чтобы завершить показ, нажмите красный индикатор записи iOS."];
     if((ticket||waiting)&&_medium==Wireless)[_left addArrangedSubview:[_theme hint:addresses()]];
     if(_broadcast.code.length&&!_pcCode)[self code:_broadcast.code];
     if(ticket){
-        if(@available(iOS 12.0,*)){
+        if(_legacy){[_right addArrangedSubview:[_theme hint:@"Если показ не начался, отмените его и выберите flowly в меню ReplayKit."]];}
+        else if(@available(iOS 12.0,*)){
             RPSystemBroadcastPickerView *picker=[[RPSystemBroadcastPickerView alloc]initWithFrame:CGRectMake(0,0,58,58)];
             picker.preferredExtension=@"ru.merwleem.flowly.upload";picker.showsMicrophoneButton=NO;
             picker.tintColor=_theme.primary;picker.backgroundColor=_theme.tonal;picker.layer.cornerRadius=29;
@@ -412,21 +423,28 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
     }else if(waiting)[_right addArrangedSubview:[_theme hint:_pcCode?@"Оставьте код на ПК открытым.":@"Введите этот код на устройстве просмотра."]];
     else if([state isEqual:@"starting"])[_right addArrangedSubview:[_theme hint:@"Зритель подключился. Готовим изображение…"]];
     else if([state isEqual:@"ready"]&&_broadcast.prepared){
-        [_right addArrangedSubview:[_theme hint:@"Подключённый ПК сможет нажимать и перетаскивать элементы во всех приложениях до 30 минут. Разрешайте доступ только своему ПК."]];
-        [_right addArrangedSubview:[self button:@"Разрешить мышь на этот сеанс" icon:TouchIcon style:PrimaryButton action:@selector(allow)]];
+        [_right addArrangedSubview:[_theme hint:@"Проверьте, кто видит экран. Зритель сможет нажимать и перетаскивать элементы во всех приложениях до 30 минут."]];
+        [_right addArrangedSubview:[self button:@"Разрешить на этот сеанс" icon:TouchIcon style:PrimaryButton action:@selector(allow)]];
+    }else if([state isEqual:@"ready"]){
+        [_right addArrangedSubview:[_theme hint:@"Запрашиваем доступ к касаниям…"]];
     }else if([state isEqual:@"active"]){
-        [_right addArrangedSubview:[_theme text:@"ПК управляет устройством" size:19 weight:UIFontWeightSemibold color:_theme.warning]];
+        [_right addArrangedSubview:[_theme text:@"Касания разрешены" size:19 weight:UIFontWeightSemibold color:_theme.warning]];
+        [_right addArrangedSubview:[_theme hint:@"Нажмите кнопку проверки с другого устройства. Если она не реагирует, эта версия iOS может блокировать ввод."]];
+        [_right addArrangedSubview:[self button:@"Проверить касание" icon:TouchIcon style:SoftButton action:@selector(testContact)]];
         [_right addArrangedSubview:[self button:@"Отключить управление" icon:StopIcon style:DangerButton action:@selector(revoke)]];
     }else [_right addArrangedSubview:[_theme hint:[state isEqual:@"failed"]?
-        @"Только просмотр. Проверьте локальный VNC, порт и пароль перед новым сеансом.":@"Только просмотр. Управление выключено."]];
+        @"На этом устройстве iOS не разрешила прямой ввод. Показ продолжается.":@"Только просмотр. Управление выключено."]];
     [_right addArrangedSubview:[self button:ticket?@"Отменить":@"Остановить показ" icon:StopIcon style:SoftButton action:@selector(finishBroadcast)]];
 }
+-(void)testContact{[self info:@"Касание получено"]; }
 -(void)allow{
+    if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     BOOL sent=[_broadcast allow];[self render:0];
-    [self info:sent?@"Проверяем локальный VNC…":@"Управление недоступно. Разрешён только просмотр."];
+    if(!sent)[self info:@"Управление недоступно. Разрешён только просмотр."];
 }
 -(void)revoke{[self info:[_broadcast revoke]?@"Отключаем управление…":@"Остановите трансляцию красной кнопкой iOS."];}
 -(void)finishBroadcast{
+    if(_legacy){[_broadcast finish];_broadcast=nil;[self finishLegacy];return;}
     if([_broadcast finish]){_broadcast=nil;_message=nil;[self render:-1];[self foreground];}
     else [self info:@"Если показ продолжается, нажмите красный индикатор iOS."];
 }
@@ -436,10 +454,12 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
 }
 -(void)legacy{
     if(self.busy)return;
-    _vncPassword.text=@"";_legacyLoading=YES;[self.view endEditing:YES];
+    // Direct launches from ReplayKit without an app-group session remain view-only.
+    _pendingChoice=[[Broadcast alloc]initWithCode:newCode() usb:_medium==Cable pcCode:NO chooser:YES];
+    _legacyLoading=YES;[self.view endEditing:YES];
     [RPBroadcastActivityViewController loadBroadcastActivityViewControllerWithHandler:^(RPBroadcastActivityViewController *vc,NSError *error){
         dispatch_async(dispatch_get_main_queue(),^{
-            if(!vc||!self->_alternate.window){self->_legacyLoading=NO;[self info:@"ReplayKit недоступен."];return;}
+            if(!self->_legacyLoading||!vc||!self->_alternate.window){self->_legacyLoading=NO;self->_pendingChoice=nil;[self info:@"ReplayKit недоступен."];return;}
             vc.delegate=self;vc.popoverPresentationController.sourceView=self->_alternate;
             vc.popoverPresentationController.sourceRect=self->_alternate.bounds;
             [self presentViewController:vc animated:YES completion:nil];
@@ -448,17 +468,30 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
 }
 -(void)broadcastActivityViewController:(RPBroadcastActivityViewController *)vc didFinishWithBroadcastController:(RPBroadcastController *)controller error:(NSError *)error{
     [vc dismissViewControllerAnimated:YES completion:nil];
-    if(!controller){_legacyLoading=NO;return;}
+    if(!controller){_pendingChoice=nil;_legacyLoading=NO;return;}
+    if(!_legacyLoading||error){_legacyLoading=NO;_pendingChoice=nil;return;}
     _legacy=controller;
     [controller startBroadcastWithHandler:^(NSError *err){
         dispatch_async(dispatch_get_main_queue(),^{
+            if(self->_legacy!=controller){if(!err)[controller finishBroadcastWithHandler:^(NSError *e){}];return;}
             self->_legacyLoading=NO;
+            Broadcast *prepared=self->_pendingChoice;
+            self->_pendingChoice=nil;
             if(err)self->_legacy=nil;
+            else if(prepared){
+                self->_broadcast=prepared;
+                __weak Home *weak=self;
+                prepared.changed=^{[weak broadcastChanged];};
+                [self->_near stop];
+                [self broadcastChanged];
+                [prepared refresh];return;
+            }
             [self render:1];[self info:err.localizedDescription?:@"Идёт показ через ReplayKit"];
         });
     }];
 }
 -(void)finishLegacy{
+    _pendingChoice=nil;
     [_legacy finishBroadcastWithHandler:^(NSError *e){}];_legacy=nil;_legacyLoading=NO;
     _message=nil;[self render:-1];[self foreground];
 }
@@ -469,9 +502,9 @@ typedef NS_ENUM(NSInteger, Role){ChooseRole,Watch,Share,Extend};
 @implementation App
 -(BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)opts{
     self.window=[[UIWindow alloc]initWithFrame:UIScreen.mainScreen.bounds];
-    self.window.rootViewController=[Home new];[self.window makeKeyAndVisible];return YES;
+    self.window.rootViewController=[Home new];[self.window makeKeyAndVisible];flowPhase(HomeFlow);return YES;
 }
 @end
 int main(int argc,char **argv){
-    @autoreleasepool{return UIApplicationMain(argc,argv,nil,NSStringFromClass(App.class));}
+    @autoreleasepool{flowInstall(@"app");return UIApplicationMain(argc,argv,nil,NSStringFromClass(App.class));}
 }

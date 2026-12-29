@@ -1,9 +1,12 @@
 #import "Settings.h"
+#import "SwitchState.h"
+#import "AccentPicker.h"
 
 @implementation FlowSettings {
     FlowTheme *_theme;
     NSUserDefaults *_prefs;
     UITextField *_name,*_custom;
+    AccentPicker *_picker;
     UILabel *_nameNote,*_colorNote;
     NSMutableArray<NSString *> *_flags;
     NSArray<NSNumber *> *_limits;
@@ -13,11 +16,9 @@
     return [_theme text:title size:18 weight:UIFontWeightSemibold color:_theme.ink];
 }
 -(UIStackView *)toggle:(NSString *)label detail:(NSString *)detail key:(NSString *)key{
-    UISwitch *flag=[UISwitch new];flag.onTintColor=_theme.primary;
-    flag.thumbTintColor=_theme.dark?_theme.ink:UIColor.whiteColor;
-    flag.backgroundColor=_theme.soft;flag.layer.cornerRadius=16;
+    FlowSwitch *flag=[[FlowSwitch alloc]initWithTheme:_theme];
     flag.tag=_flags.count;[_flags addObject:key];
-    flag.on=[key isEqual:@"noMotion"]?![_prefs boolForKey:key]:[_prefs boolForKey:key];
+    flag.on=switchPreference([_prefs boolForKey:key],[key isEqual:@"noMotion"]);
     flag.accessibilityLabel=label;flag.accessibilityHint=detail;
     [flag addTarget:self action:@selector(toggleFlag:) forControlEvents:UIControlEventValueChanged];
     UIStackView *words=column(4);
@@ -26,9 +27,9 @@
     [flag setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     return row(@[words,flag],10);
 }
--(void)toggleFlag:(UISwitch *)sender{
+-(void)toggleFlag:(FlowSwitch *)sender{
     NSString *key=_flags[sender.tag];
-    [_prefs setBool:[key isEqual:@"noMotion"]?!sender.on:sender.on forKey:key];
+    [_prefs setBool:switchPreference(sender.on,[key isEqual:@"noMotion"]) forKey:key];
     if(self.changed)self.changed(key);
 }
 -(FlowChoices *)choices:(NSArray *)titles index:(NSInteger)index action:(SEL)action{
@@ -46,6 +47,12 @@
     if(self.changed)self.changed(@"accent");
 }
 -(void)choose:(UIButton *)swatch{[self saveColor:(uint32_t)swatch.tag];}
+-(void)editedHex{
+    NSString *hex=_custom.text;
+    if([hex hasPrefix:@"#"])hex=[hex substringFromIndex:1];
+    if(hex.length==6&&[hex rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789ABCDEFabcdef"] invertedSet]].location==NSNotFound)
+        [_picker loadSeed:(uint32_t)strtoul(hex.UTF8String,NULL,16)];
+}
 -(void)customColor{
     [_custom resignFirstResponder];
     NSString *hex=[_custom.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -96,12 +103,22 @@
     if(@available(iOS 13.0,*)){_firstAppearance=0;}else{_firstAppearance=1;modes=@[@"Светлая",@"Тёмная"];}
     _custom=[theme field:@"#5A40C1" type:UIKeyboardTypeASCIICapable];
     _custom.text=[NSString stringWithFormat:@"#%06X",theme.seed];_custom.accessibilityLabel=@"Свой цвет в формате HEX";
-    _colorNote=[theme hint:@"Цвет кнопок подстраивается под контраст темы."];
-    UIButton *apply=[theme button:@"" icon:CheckIcon style:TonalButton target:self action:@selector(customColor)];
+    _colorNote=[theme hint:@"Для сохранения нажмите «Применить цвет». Контраст кнопок подстроится под тему."];
+    _picker=[[AccentPicker alloc]initWithTheme:theme];
+    __weak FlowSettings *owner=self;
+    _picker.preview=^(uint32_t seed){
+        FlowSettings *page=owner;if(!page)return;
+        page->_custom.text=[NSString stringWithFormat:@"#%06X",seed];
+        page->_colorNote.textColor=page->_theme.muted;
+        page->_colorNote.text=@"Для сохранения нажмите «Применить цвет».";
+    };
+    [_custom addTarget:self action:@selector(editedHex) forControlEvents:UIControlEventEditingChanged];
+    UIButton *apply=[theme button:@"Применить цвет" icon:CheckIcon style:PrimaryButton target:self action:@selector(customColor)];
     apply.accessibilityLabel=@"Применить цвет";
-    [left addArrangedSubview:[theme card:@[[self heading:@"Оформление"],
+    [left addArrangedSubview:[theme card:@[[self heading:@"Кастомизация"],
+        [self toggle:@"Дизайн iOS 6" detail:@"Полосатый фон, блики и объёмные кнопки" key:@"classic"],
         [self choices:modes index:theme.mode-_firstAppearance action:@selector(appearance:)],
-        [self heading:@"Акцентный цвет"],[self swatches],row(@[_custom,apply],8),_colorNote,
+        [self heading:@"Цвет приложения"],[self swatches],_picker,_custom,apply,_colorNote,
         [self toggle:@"Анимации" detail:UIAccessibilityIsReduceMotionEnabled()?@"В iOS включено уменьшение движения.":@"Переходы и иллюстрации" key:@"noMotion"]]]];
     _name=[theme field:UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad?@"iPad":@"iPhone" type:UIKeyboardTypeDefault];
     _name.text=[_prefs stringForKey:@"deviceName"];_name.accessibilityLabel=@"Имя в сети";
@@ -122,8 +139,8 @@
     [right addArrangedSubview:[theme card:@[[self heading:@"Скорость трекпада"],
         [self choices:@[@"Точно",@"Обычно",@"Быстро"] index:speed?speed-1:1 action:@selector(sensitivity:)],
         [theme hint:@"Разрешите управление на ПК и выберите «Трекпад» в панели просмотра. Палец двигает курсор, два пальца прокручивают, щипок меняет масштаб."],
-        [theme hint:@"Для управления iPhone нужен локальный VNC с паролем. Доступ выдаётся отдельно в каждом сеансе."]]]];
-    [right addArrangedSubview:[theme hint:@"flowly 2.18.0 · merwleem\nПараметры видео применятся при следующем подключении."]];
+        [theme hint:@"Для управления с другого устройства начните показ и нажмите «Разрешить на этот сеанс». Сервер и AssistiveTouch не нужны. Системные касания доступны только на совместимых устройствах с джейлбрейком."]]]];
+    [right addArrangedSubview:[theme hint:@"flowly 2.19.10 · merwleem\nПараметры видео применятся при следующем подключении."]];
     return self;
 }
 @end

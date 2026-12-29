@@ -1,3 +1,10 @@
+#import "Diagnostics.h"
+#include "LegacyProfile.h"
+#ifdef FLOWLY_LEGACY
+#define FLOWLY_VIDEO_IMPL
+// Weak media APIs are only reached when the iOS 8 display layer exists.
+#pragma clang diagnostic ignored "-Wunguarded-availability"
+#endif
 #import "Viewer.h"
 #import "Pointer.h"
 #import <ImageIO/ImageIO.h>
@@ -107,12 +114,13 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
         _events=[NSMutableArray array];
         _canvas=[UIImageView new];_canvas.backgroundColor=UIColor.blackColor;
         _canvas.contentMode=UIViewContentModeScaleAspectFit;
-        _video=[AVSampleBufferDisplayLayer layer];_video.videoGravity=AVLayerVideoGravityResizeAspect;
-        [_canvas.layer addSublayer:_video];
+        if(CMSampleBufferCreateReady!=NULL)_video=[NSClassFromString(@"AVSampleBufferDisplayLayer") layer];_video.videoGravity=AVLayerVideoGravityResizeAspect;
+        if(_video)[_canvas.layer addSublayer:_video];
     }
     return self;
 }
 -(void)stop{
+    flowPhase(HomeFlow);
     @synchronized(self){
         _closed=YES;_grant=0;_nextJPEG=nil;_generation++;
         [_events removeAllObjects];if(_fd>=0)shutdown(_fd,SHUT_RDWR);
@@ -121,7 +129,7 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
 }
 -(void)setGrant:(uint64_t)grant{
     @synchronized(self){
-        if(!_desktop||grant==_grant)return;
+        if(_closed||grant==_grant)return;
         [_events removeAllObjects];_grant=grant;
     }
     dispatch_async(dispatch_get_main_queue(),^{if(self.permission)self.permission(grant!=0);});
@@ -171,7 +179,7 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
         if(_decoding)return;
         _decoding=YES;
     }
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH,0),^{
         for(;;)@autoreleasepool{
             NSData *frame;unsigned gen;
             @synchronized(self){
@@ -181,7 +189,9 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
             CGImageSourceRef src=CGImageSourceCreateWithData((__bridge CFDataRef)frame,NULL);
             if(!src)continue;
             NSDictionary *opts=@{(__bridge NSString*)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+#ifndef FLOWLY_LEGACY
                                  (__bridge NSString*)kCGImageSourceShouldCacheImmediately:@YES,
+#endif
                                  (__bridge NSString*)kCGImageSourceThumbnailMaxPixelSize:@2048};
             CGImageRef img=CGImageSourceCreateThumbnailAtIndex(src,0,(__bridge CFDictionaryRef)opts);
             CFRelease(src);
@@ -206,7 +216,7 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
         if(now-last>22)break;
         if(now-ping>1.5){if(!send_all(s,"\001",1))break;ping=now;if(!sent||now-sent>10)sent=now;}
         if(![self flush:s])break;
-        int rc=ready(s,_desktop?5:150);
+        int rc=ready(s,(_desktop||_grant)?5:100);
         if(!rc)continue;
         uint8_t type;
         if(rc<0||!receive_all(s,&type,1))break;
@@ -214,7 +224,7 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
         if(type==1){if(sent)rtt=(int)lround((last-sent)*1000);sent=0;continue;}
         if(type==5)return @"Запрос отклонён";
         if(type==6)return @"Показ завершён";
-        if(type==15)return @"Проверьте VDD и режим «Расширить» в Windows.";
+        if(type==15)return @"ПК не создал второй экран. В flowly на Windows откройте «Второй монитор» и проверьте драйвер VDD.";
         if(type==21)return @"Windows не удалось захватить экран.";
         if(type==8){
             uint64_t grant;
@@ -235,6 +245,10 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
                 self.dimensions=next;
                 dispatch_async(dispatch_get_main_queue(),^{if(self.resized)self.resized();});
             }
+            if(type==16&&!_desktop){
+                @synchronized(self){_generation++;_nextJPEG=nil;}
+                [self setGrant:0];
+            }
             if(type==3){
                 recover=NO;fallback=NO;jpeg=NO;
                 @synchronized(self){_generation++;_nextJPEG=nil;_jpegDisplayed=NO;}
@@ -242,12 +256,12 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
                 NSData *a=block(s,integer(s),65536);
                 NSData *b=block(s,integer(s),65536);
                 if(_fmt)CFRelease(_fmt);
-                _fmt=formatFor(a,b);
+                _fmt=_video?formatFor(a,b):NULL;
                 if(!_fmt){
                     if(!_desktop||!send_all(s,"\022",1))return @"Не удалось открыть H.264.";
                     fallback=YES;
                 }
-                dispatch_sync(dispatch_get_main_queue(),^{[self.video flushAndRemoveImage];self.canvas.image=nil;});
+                dispatch_sync(dispatch_get_main_queue(),^{[self.video flushAndRemoveImage];self.video.hidden=NO;self.canvas.image=nil;});
             }
             continue;
         }
@@ -264,10 +278,10 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
         if((self.usb||self.trackpad)&&!send_all(s,"\026",1))break;
         if(![self flush:s])break;
         if(type==19){
-            if(!jpeg){jpeg=YES;dispatch_sync(dispatch_get_main_queue(),^{[self.video flushAndRemoveImage];});}
+            if(!jpeg){jpeg=YES;dispatch_sync(dispatch_get_main_queue(),^{[self.video flushAndRemoveImage];self.video.hidden=YES;});}
             [self jpeg:bytes];
         }else{
-            if(fallback)continue;
+            if(fallback||!_video||!_fmt)continue;
             if(recover&&!(flags&1))continue;
             if(live&&!recover&&!_video.readyForMoreMediaData){
                 [_video flush];
@@ -323,15 +337,27 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
     close(listener);return fd;
 }
 -(void)start:(NSString *)ip code:(NSString *)code extend:(BOOL)extend{
+#ifdef FLOWLY_LEGACY
+    CGSize size=UIScreen.mainScreen.bounds.size;
+    size.width*=UIScreen.mainScreen.scale;size.height*=UIScreen.mainScreen.scale;
+#else
     CGSize size=UIScreen.mainScreen.nativeBounds.size;
+#endif
     _extended=extend;
+    flowPhase(extend?(self.usb?UsbMonitor:WirelessMonitor):(self.usb?UsbView:WirelessView));
     NSUserDefaults *settings=NSUserDefaults.standardUserDefaults;
     int limit=(int)[settings integerForKey:@"resolution"];
     if(!limit)limit=self.usb?1280:([settings boolForKey:@"lightWifi"]?640:960);
+    BOOL jpeg=!_video||[settings boolForKey:@"jpeg"];
+#ifdef FLOWLY_LEGACY
+    LegacyProfile profile=legacyProfile(extend,sizeof(void*)==4,limit,MAX(size.width,size.height),MIN(size.width,size.height),jpeg);
+    int width=profile.width,height=profile.height;
+    jpeg=profile.jpeg;
+#else
     int width=MIN(limit,MAX(size.width,size.height)),height=round(width*MIN(size.width,size.height)/MAX(size.width,size.height));
-    BOOL jpeg=[settings boolForKey:@"jpeg"];
+#endif
     BOOL tablet=UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH,0),^{
         struct sockaddr_in addr={.sin_family=AF_INET,.sin_port=htons(42781)};
         NSString *result=@"Введите локальный IPv4-адрес.";
         if(self.usb||(inet_pton(AF_INET,ip.UTF8String,&addr.sin_addr)==1&&localIP(addr.sin_addr))){
@@ -354,9 +380,9 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
                 int fast=0;
                 int peer=s?begin_screen(s,0,extend,width,height,tablet,jpeg,self.usb,&fast):0;
                 if(peer){
-                    self->_trackpad=fast;
-                    self->_desktop=peer==2;
-                    dispatch_async(dispatch_get_main_queue(),^{self.status(@"Разрешите показ на отправителе.",NO);});
+                    self->_trackpad=fast==PCFeedback;self->_singlePointer=fast==ApplePointer;
+                    self->_desktop=peer==2;self->_mobile=peer==1;
+                    dispatch_async(dispatch_get_main_queue(),^{self.status(extend?@"Второй монитор · подтвердите на ПК и дождитесь включения экрана.":@"Разрешите показ на отправителе.",NO);});
                     result=[self receive:s];
                 }
                 SSL_free(s);

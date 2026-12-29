@@ -1,5 +1,24 @@
+#import "SwitchState.h"
 #import "Theme.h"
 
+UIImage *retroGlass(UIColor *base){
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(8,48),YES,0);
+    CGRect r=CGRectMake(0,0,8,48);
+    [base setFill];UIRectFill(r);
+    CGContextRef ctx=UIGraphicsGetCurrentContext();
+    CGFloat rgba[]={1,1,1,.28, 1,1,1,.10, 0,0,0,.02, 0,0,0,.14};
+    CGFloat stops[]={0,.47,.49,1};
+    CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+    CGGradientRef g=CGGradientCreateWithColorComponents(space,rgba,stops,4);
+    CGContextDrawLinearGradient(ctx,g,CGPointZero,CGPointMake(0,48),0);
+    CGGradientRelease(g);CGColorSpaceRelease(space);
+    [[UIColor colorWithWhite:1 alpha:.45]setFill];UIRectFillUsingBlendMode(CGRectMake(0,1,8,1),kCGBlendModeNormal);
+    UIImage *result=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();return result;
+}
+static void bevel(UIView *v,CGFloat radius){
+    v.layer.cornerRadius=radius;v.clipsToBounds=YES;v.layer.borderWidth=1;
+    v.layer.borderColor=[UIColor colorWithWhite:.25 alpha:.38].CGColor;
+}
 @implementation FlowButton
 -(void)setHighlighted:(BOOL)highlighted{
     [super setHighlighted:highlighted];
@@ -16,10 +35,16 @@
     NSInteger mode=[d objectForKey:@"appearance"]?[d integerForKey:@"appearance"]:
         [d objectForKey:@"night"]?([d boolForKey:@"night"]?2:1):0;
     uint32_t seed=[d objectForKey:@"accent"]?(uint32_t)[d integerForKey:@"accent"]:0x5a40c1;
-    return [self initWithMode:mode seed:seed];
+    BOOL classic=[d boolForKey:@"classic"];
+    if(classic&&![d objectForKey:@"accent"])seed=0x1464da;
+    return [self initWithMode:mode seed:seed classic:classic];
 }
 -(instancetype)initWithMode:(NSInteger)mode seed:(uint32_t)seed{
+    return [self initWithMode:mode seed:seed classic:NO];
+}
+-(instancetype)initWithMode:(NSInteger)mode seed:(uint32_t)seed classic:(BOOL)classic{
     if((self=[super init])){
+        _classic=classic;
         _seed=seed&0xffffff;_mode=mode;_dark=mode==2;
         if(@available(iOS 13.0,*)){
             if(!mode)_dark=UIScreen.mainScreen.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
@@ -43,6 +68,7 @@
 }
 -(UIView *)card:(NSArray *)children{
     UIView *plate=[UIView new];plate.backgroundColor=_surface;plate.layer.cornerRadius=24;
+    if(_classic)bevel(plate,10);
     UIStackView *stack=column(10);stack.translatesAutoresizingMaskIntoConstraints=NO;
     for(UIView *view in children)[stack addArrangedSubview:view];
     [plate addSubview:stack];
@@ -58,6 +84,7 @@
     f.keyboardType=type;f.keyboardAppearance=_dark?UIKeyboardAppearanceDark:UIKeyboardAppearanceLight;
     f.font=[UIFont monospacedDigitSystemFontOfSize:17 weight:UIFontWeightMedium];
     f.layer.cornerRadius=16;f.leftView=[[UIView alloc]initWithFrame:CGRectMake(0,0,15,12)];f.leftViewMode=UITextFieldViewModeAlways;
+    if(_classic){bevel(f,7);f.backgroundColor=_surface;}
     f.attributedPlaceholder=[[NSAttributedString alloc]initWithString:placeholder attributes:@{NSForegroundColorAttributeName:_muted}];
     f.accessibilityLabel=placeholder;f.autocorrectionType=UITextAutocorrectionTypeNo;
     f.autocapitalizationType=UITextAutocapitalizationTypeNone;f.returnKeyType=UIReturnKeyDone;
@@ -82,6 +109,13 @@
         b.contentEdgeInsets=UIEdgeInsetsMake(0,14,0,14);
         if(icon){b.imageEdgeInsets=UIEdgeInsetsMake(0,-6,0,6);b.titleEdgeInsets=UIEdgeInsetsMake(0,5,0,-5);}
     }else [b.widthAnchor constraintEqualToConstant:h].active=YES;
+    if(_classic&&style!=PlainButton){
+        UIColor *base=style==DangerButton?_soft:b.backgroundColor;
+        [b setBackgroundImage:retroGlass(base) forState:UIControlStateNormal];
+        bevel(b,8);
+        b.titleLabel.shadowOffset=CGSizeMake(0,_dark?-1:1);
+        [b setTitleShadowColor:[UIColor colorWithWhite:(_dark||style==PrimaryButton)?0:1 alpha:.3] forState:UIControlStateNormal];
+    }
     tall(b,h);[b addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];return b;
 }
 @end
@@ -95,7 +129,7 @@
 -(instancetype)initWithTheme:(FlowTheme *)theme titles:(NSArray *)titles icons:(NSArray *)icons selected:(NSInteger)selected{
     if((self=[super initWithFrame:CGRectZero])){
         _theme=theme;_icons=icons;self.backgroundColor=theme.soft;
-        _pill=[UIView new];_pill.userInteractionEnabled=NO;_pill.backgroundColor=icons?theme.tonal:theme.primary;
+        _pill=theme.classic?[[UIImageView alloc]initWithImage:retroGlass(icons?theme.tonal:theme.primary)]:[UIView new];_pill.userInteractionEnabled=NO;_pill.backgroundColor=icons?theme.tonal:theme.primary;
         [self addSubview:_pill];
         NSMutableArray *buttons=[NSMutableArray array];
         for(NSString *text in titles){
@@ -134,7 +168,113 @@
     [super layoutSubviews];
     CGFloat w=MAX(0,self.bounds.size.width-10)/_buttons.count,h=MAX(0,self.bounds.size.height-10);
     self.layer.cornerRadius=self.bounds.size.height/2;_pill.layer.cornerRadius=h/2;
+    if(_theme.classic){bevel(self,9);bevel(_pill,6);}
     for(UIButton *b in _buttons)b.frame=CGRectMake(5+w*b.tag,5,w,h);
     _pill.frame=_buttons[_index].frame;
 }
+@end
+
+// The two markings travel with the thumb, under the rim of the recessed track.
+// All noninteractive artwork is inside _track, leaving the full 44 pt hit area.
+static CAGradientLayer *switchGradient(CGRect frame,NSArray *colors){
+    CAGradientLayer *layer=[CAGradientLayer layer];
+    layer.frame=frame;layer.colors=colors;
+    if(colors.count==4)layer.locations=@[@0,@.46,@.51,@1];
+    return layer;
+}
+@implementation FlowSwitch {
+    UISwitch *_native;
+    UIView *_track,*_slide;
+    CGFloat _progress;
+    SwitchTouch _touch;
+}
+-(instancetype)initWithTheme:(FlowTheme *)theme{
+    if(!(self=[super initWithFrame:CGRectZero]))return nil;
+    self.isAccessibilityElement=YES;
+    self.accessibilityTraits=UIAccessibilityTraitButton;
+    [self setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [self setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    if(!theme.classic){
+        _native=[UISwitch new];[_native sizeToFit];_native.onTintColor=theme.primary;
+        _native.thumbTintColor=theme.dark?theme.ink:UIColor.whiteColor;
+        _native.isAccessibilityElement=NO;
+        [_native addTarget:self action:@selector(nativeChange) forControlEvents:UIControlEventValueChanged];
+        [self addSubview:_native];
+    }else [self buildRail:theme.seed];
+    self.on=NO;return self;
+}
+-(void)buildRail:(uint32_t)seed{
+    _track=[UIView new];_track.userInteractionEnabled=NO;
+    [self addSubview:_track];bevel(_track,RailHeight*.5);
+    _track.layer.borderColor=[UIColor colorWithWhite:0 alpha:.38].CGColor;
+    _track.layer.borderWidth=.75;
+    CALayer *off=switchGradient(CGRectMake(0,0,RailWidth,RailHeight),
+        @[(__bridge id)rgb(0x9a9a9a).CGColor,(__bridge id)rgb(0xe4e4e4).CGColor,(__bridge id)rgb(0xfafafa).CGColor]);
+    [_track.layer addSublayer:off];
+    _slide=[UIView new];[_track addSubview:_slide];
+    uint32_t color=blend(chromeColor(seed),seed,.52);
+    while(contrastRatio(color,0xffffff)<3.8)color=blend(color,0,.09);
+    CALayer *on=switchGradient(CGRectMake(0,0,ThumbTravel+RailHeight*.5,RailHeight),
+        @[(__bridge id)rgb(blend(color,0,.29)).CGColor,(__bridge id)rgb(blend(color,0xffffff,.16)).CGColor,
+          (__bridge id)rgb(color).CGColor,(__bridge id)rgb(blend(color,0xffffff,.15)).CGColor]);
+    [_slide.layer addSublayer:on];
+    CALayer *bar=[CALayer layer];bar.frame=CGRectMake(25,7,3,13);bar.cornerRadius=.6;
+    bar.backgroundColor=UIColor.whiteColor.CGColor;
+    bar.shadowColor=UIColor.blackColor.CGColor;bar.shadowOpacity=.4;bar.shadowRadius=.5;bar.shadowOffset=CGSizeMake(0,-1);
+    [_slide.layer addSublayer:bar];
+    CALayer *ring=[CALayer layer];ring.frame=CGRectMake(ThumbTravel+RailHeight+18,6.5,14,14);
+    ring.cornerRadius=7;ring.borderColor=rgb(0x737373).CGColor;ring.borderWidth=2.5;
+    ring.shadowColor=UIColor.whiteColor.CGColor;ring.shadowRadius=.5;ring.shadowOpacity=.9;ring.shadowOffset=CGSizeMake(0,1);
+    [_slide.layer addSublayer:ring];
+    CALayer *knob=switchGradient(CGRectMake(ThumbTravel,0,RailHeight,RailHeight),
+        @[(__bridge id)rgb(0xbcbcbc).CGColor,(__bridge id)rgb(0xededed).CGColor,(__bridge id)UIColor.whiteColor.CGColor]);
+    knob.cornerRadius=RailHeight*.5;knob.borderWidth=.75;knob.borderColor=rgb(0x858585).CGColor;
+    knob.shadowOpacity=.6;knob.shadowRadius=1.5;knob.shadowOffset=CGSizeMake(0,.5);
+    [_slide.layer addSublayer:knob];
+    CALayer *highlight=[CALayer layer];highlight.frame=CGRectInset(knob.bounds,1,1);
+    highlight.cornerRadius=RailHeight*.5-1;highlight.borderWidth=.75;
+    highlight.borderColor=[UIColor colorWithWhite:1 alpha:.86].CGColor;
+    [knob addSublayer:highlight];
+}
+-(CGSize)intrinsicContentSize{return CGSizeMake(_native?_native.intrinsicContentSize.width:RailWidth,44);}
+-(void)layoutSubviews{
+    [super layoutSubviews];
+    if(_native){_native.center=CGPointMake(CGRectGetMidX(self.bounds),CGRectGetMidY(self.bounds));return;}
+    _track.frame=CGRectMake((self.bounds.size.width-RailWidth)/2,(self.bounds.size.height-RailHeight)/2,RailWidth,RailHeight);
+    [self presentProgress:_progress];
+}
+-(void)presentProgress:(CGFloat)value{
+    _progress=value;
+    _slide.frame=CGRectMake(ThumbTravel*(value-1),0,RailWidth+ThumbTravel,RailHeight);
+}
+-(void)setOn:(BOOL)on{
+    _on=on;
+    if(_native&&_native.on!=on)[_native setOn:on animated:NO];
+    self.accessibilityValue=on?@"Включено":@"Выключено";
+    [self presentProgress:on?1:0];
+}
+-(void)finish:(BOOL)value{
+    BOOL changed=value!=_on;
+    [UIView animateWithDuration:motionEnabled()?.19:0 delay:0
+        options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction
+        animations:^{self.on=value;} completion:nil];
+    if(changed)[self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+-(void)nativeChange{[self finish:_native.on];}
+-(BOOL)accessibilityActivate{[self finish:!_on];return YES;}
+-(BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event{
+    _touch=(SwitchTouch){.start=[touch locationInView:self].x,.initial=_on};
+    return YES;
+}
+-(BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event{
+    [self presentProgress:switchMove(&_touch,[touch locationInView:self].x)];
+    return YES;
+}
+-(void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event{
+    if(!touch){[self finish:_on];return;}
+    CGPoint point=[touch locationInView:self];
+    BOOL inside=CGRectContainsPoint(CGRectInset(self.bounds,-16,-10),point);
+    [self finish:switchRelease(&_touch,point.x,inside)];
+}
+-(void)cancelTrackingWithEvent:(UIEvent *)event{[self finish:_on];}
 @end

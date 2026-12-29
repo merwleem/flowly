@@ -1,3 +1,4 @@
+#import "Diagnostics.h"
 #import "SessionControl.h"
 #import "Pacing.h"
 #import <ReplayKit/ReplayKit.h>
@@ -62,6 +63,7 @@ static NSData *packet(CMSampleBufferRef sample,BOOL config,int turns){
     [self finishBroadcastWithError:[NSError errorWithDomain:@"flowly" code:1 userInfo:@{NSLocalizedDescriptionKey:message}]];
 }
 -(void)broadcastStartedWithSetupInfo:(NSDictionary *)info{
+    flowInstall(@"upload");flowPhase(SharingVideo);
     _socketFD=-1;
     NSString *code=info[@"code"];
     BOOL usb=[info[@"usb"] boolValue];
@@ -70,6 +72,9 @@ static NSData *packet(CMSampleBufferRef sample,BOOL config,int turns){
     if(!code){
         NSURL *url=ticketURL();
         NSDictionary *ticket=url?[NSDictionary dictionaryWithContentsOfURL:url]:nil;
+        if([ticket[@"chooser"] boolValue]?![ticket[@"session"] isEqual:info[@"session"]]:info[@"session"]!=nil){
+            [self fail:@"Откройте меню показа заново в flowly."];return;
+        }
         if(url)[[NSFileManager defaultManager] removeItemAtURL:url error:nil];
         NSDate *expires=ticket[@"until"];
         if(expires.timeIntervalSinceNow>0&&expires.timeIntervalSinceNow<=120){
@@ -116,27 +121,27 @@ static NSData *packet(CMSampleBufferRef sample,BOOL config,int turns){
     int fast=0;
     BOOL paired=s&&begin_screen(s,1,0,0,0,UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad,0,usb,&fast);
     if(paired){
-        [_control paired:fast];
-        _fast=fast;
+        [_control paired:supportsPointer(fast)];
+        _fast=fast==PCFeedback;
         self.active=YES;
         double last=CACurrentMediaTime();
         int frames=0,previousTurns=0;
         while(!self.stopped&&CACurrentMediaTime()-last<22)@autoreleasepool{
-            if(![_control tick:s paused:self.paused||!self.active||CACurrentMediaTime()-last>5])break;
-            int rc=ready(s,5);
+            if(![_control tick:s paused:self.paused||(frames&&(!self.active||CACurrentMediaTime()-last>5))])break;
+            int rc=ready(s,2);
             if(rc<0)break;
             if(rc){
                 uint8_t t;
                 if(!receive_all(s,&t,1))break;
                 last=CACurrentMediaTime();
                 if(t==1){if(!send_all(s,"\001",1))break;}
-                else if(t==22&&fast){
+                else if(t==22&&sendsFeedback(fast)){
                     @synchronized(self){if(!acknowledgePicture(&_pacing,last))break;}
-                }else if(t==9&&fast){
+                }else if(t==9&&supportsPointer(fast)){
                     if(![_control gesture:s])break;
                 }
                 else if(t==11||t==12){
-                    if(t==11)[_control cancel];
+                    if(t==11&&frames)[_control cancel];
                     @synchronized(self){self.active=t==12;_key=YES;_pending=nil;_generation++;}
                 }else break;
             }
@@ -144,14 +149,14 @@ static NSData *packet(CMSampleBufferRef sample,BOOL config,int turns){
             int turns=0;
             CGSize size=CGSizeZero;
             @synchronized(self){
-                if(!self.paused&&self.active&&_pending&&(!fast||reservePicture(&_pacing,CACurrentMediaTime()))){
+                if(!self.paused&&self.active&&_pending&&(!sendsFeedback(fast)||reservePicture(&_pacing,CACurrentMediaTime()))){
                     out=_pending;_pending=nil;turns=_pendingTurns;size=_pendingSize;
                 }
             }
             if(out){
                 if(frames&&(previousTurns!=turns||((const uint8_t *)out.bytes)[0]==3))[_control cancel];
                 if(!send_all(s,out.bytes,(int)out.length))break;
-                if(!frames)[_control firstFrame:size];
+                if(!frames)[_control firstFrame:size turns:turns];
                 previousTurns=turns;frames++;
             }
         }
@@ -179,7 +184,7 @@ static NSData *packet(CMSampleBufferRef sample,BOOL config,int turns){
 -(void)processSampleBuffer:(CMSampleBufferRef)sample withType:(RPSampleBufferType)type{
     if(type!=RPSampleBufferTypeVideo||!self.active||self.stopped||self.paused)return;
     CVPixelBufferRef image=CMSampleBufferGetImageBuffer(sample);
-    int fps=_wired?30:(_light?20:24);
+    int fps=captureRate(_wired,_light);
     if(!image)return;
     BOOL force,config;
     unsigned generation;
@@ -214,6 +219,7 @@ static NSData *packet(CMSampleBufferRef sample,BOOL config,int turns){
         _bitrate=bitrate;
         // Optional on older VideoToolbox implementations.
         VTSessionSetProperty(_encoder,kVTCompressionPropertyKey_MaxFrameDelayCount,(__bridge CFNumberRef)@0);
+        VTCompressionSessionPrepareToEncodeFrames(_encoder);
         @synchronized(self){_config=YES;}
     }else if(_bitrate!=bitrate){
         VTSessionSetProperty(_encoder,kVTCompressionPropertyKey_AverageBitRate,(__bridge CFNumberRef)@(bitrate));
@@ -230,7 +236,7 @@ static NSData *packet(CMSampleBufferRef sample,BOOL config,int turns){
                     self->_pending=data;self->_config=NO;self->_pendingTurns=turns;
                     self->_pendingSize=turns%2?CGSizeMake(h,w):CGSizeMake(w,h);
                 }
-                else self->_key=YES;
+                else {self->_key=YES;if(config)self->_config=YES;}
                 self->_busy=NO;
             }
         }

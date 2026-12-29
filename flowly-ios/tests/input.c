@@ -1,13 +1,27 @@
+#include "../SwitchState.h"
 #include "../Trackpad.h"
+#include "../PairLayout.h"
 #include "../Palette.h"
 #include "../Pacing.h"
 #include <assert.h>
 #include <stdio.h>
 
 static void checkColors(void){
+    for(int dark=0;dark<2;dark++){
+        Palette red=paletteFor(0xb42400,dark);
+        Palette blue=paletteFor(0x1464da,dark);
+        assert(red.paper!=blue.paper&&red.surface!=blue.surface);
+        assert((red.paper>>16)>(red.paper&255)+30);
+        assert((blue.paper&255)>(blue.paper>>16)+30);
+        assert((red.surface>>16)>(red.surface&255));
+        assert((red.tonal>>16)>(red.tonal&255));
+        printf("#B42400 → %s paper #%06x, cards #%06x, primary #%06x\n",
+            dark?"dark":"light",red.paper,red.surface,red.primary);
+    }
     unsigned n=0;
     for(unsigned r=0;r<=255;r+=17)for(unsigned g=0;g<=255;g+=17)for(unsigned b=0;b<=255;b+=17){
         for(int dark=0;dark<2;dark++){
+            assert(contrastRatio(chromeColor(r<<16|g<<8|b),0xffffff)>=5.2);
             Palette p=paletteFor(r<<16|g<<8|b,dark);
             assert(contrastRatio(p.primary,p.onPrimary)>=4.5);
             assert(contrastRatio(p.primary,p.soft)>=4.5);
@@ -107,9 +121,65 @@ static void checkPacing(void){
         for(int i=0;i<rate*20;i++)total+=pictureDue(&stream,1+i/(double)rate,fps);
         assert(total==20*fps);
     }
+    assert(captureRate(0,0)==60&&captureRate(1,1)==60&&captureRate(0,1)==30);
+    VideoPacing jitter={0};int admitted=0;
+    for(int i=0;i<600;i++)admitted+=pictureDue(&jitter,1+i/60.+(i%2?.001:0),60);
+    assert(admitted==600);
     assert(quarterTurns(1)==0&&quarterTurns(6)==1&&quarterTurns(3)==2&&quarterTurns(8)==3);
-    puts("Pacing: 2 frames in flight, congestion and recovery, 20-30 fps targets OK");
+    puts("Pacing: 2 frames in flight, congestion and recovery, 20-60 fps targets OK");
+}
+static MorphRect interpolate(unsigned i,int side,MorphPart part,double t){
+    MorphRect a=devicePart(i,side,part),b=devicePart(i+1,side,part);
+    return (MorphRect){a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.w+(b.w-a.w)*t,
+                       a.h+(b.h-a.h)*t,a.r+(b.r-a.r)*t,a.alpha+(b.alpha-a.alpha)*t};
+}
+static void checkMorph(void){
+    int seen[4][4]={0};
+    for(unsigned i=0;i<PairCount;i++){
+        const FormFactor *a=pairCycle[i],*b=pairCycle[(i+1)%PairCount];
+        assert(a[0]!=a[1]&&!seen[a[0]][a[1]]++);
+        assert((a[0]==b[0])!=(a[1]==b[1]));
+        for(int step=0;step<=100;step++){
+            double t=step/100.,middle=linkCenter(i)*(1-t)+linkCenter(i+1)*t;
+            for(int side=0;side<2;side++){
+                MorphRect body=interpolate(i,side,Rim,t);
+                MorphRect screen=interpolate(i,side,Glass,t),icon=interpolate(i,side,Badge,t);
+                assert(fabs((side?body.x-middle:middle-body.x-body.w)-30)<.001);
+                assert(icon.x>screen.x&&icon.y>screen.y);
+                assert(icon.x+icon.w<screen.x+screen.w&&icon.y+icon.h<screen.y+screen.h);
+                for(MorphPart part=Neck;part<PartCount;part++){
+                    MorphRect r=interpolate(i,side,part,t);
+                    assert(r.w>0&&r.h>0&&r.x>=0&&r.y>=0&&r.x+r.w<=380&&r.y+r.h<=150);
+                    assert(side?r.x>=middle+15:r.x+r.w<=middle-15);
+                }
+            }
+        }
+    }
+    assert(seen[PadBlack][PhoneBlack]&&seen[PhoneBlack][PadBlack]);
+    printf("%d unique device pairs, geometry, connection and loop seam OK\n",PairCount);
+}
+static void checkSwitch(void){
+    for(int on=0;on<=1;on++){
+        double x=on?65.5:13.5;
+        int direction=on?-1:1;
+        SwitchTouch tap={.start=x,.initial=on};
+        assert(switchRelease(&tap,x,true)==!on);
+        assert(switchRelease(&tap,x+direction*4,true)==!on);
+        SwitchTouch drag={.start=x,.initial=on};
+        assert(switchMove(&drag,x+direction*ThumbTravel/2)==.5);
+        assert(switchRelease(&drag,x+direction*ThumbTravel,true)==!on);
+        assert(switchRelease(&drag,x+direction*ThumbTravel,false)==on);
+        assert(switchRelease(&drag,x,true)==on);
+        SwitchTouch flick={.start=x,.initial=on};
+        assert(switchRelease(&flick,x+direction*32,true)==!on);
+        for(int inverse=0;inverse<=1;inverse++){
+            bool stored=switchPreference(!on,inverse);
+            assert(stored==(inverse?on:!on));
+            assert(switchPreference(stored,inverse)==!on);
+        }
+    }
+    puts("Switch: tap, drag, flick, release outside, reversal and preference round trip OK");
 }
 int main(void){
-    checkFrames();checkPad();checkColors();checkPacing();return 0;
+    checkSwitch();checkMorph();checkFrames();checkPad();checkColors();checkPacing();return 0;
 }

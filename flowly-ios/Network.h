@@ -23,10 +23,12 @@ static inline int ready(SSL *s,int ms){
     struct pollfd p={SSL_get_fd(s),POLLIN,0};
     return poll(&p,1,ms);
 }
+#ifndef FLOWLY_LEGACY
 static inline NSURL *ticketURL(void){
     NSURL *group=[[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:@"group.ru.merwleem.flowly"];
     return [group URLByAppendingPathComponent:@"broadcast.plist"];
 }
+#endif
 static inline NSString *newCode(void){
     return [NSString stringWithFormat:@"%06u",arc4random_uniform(1000000)];
 }

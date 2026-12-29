@@ -7,8 +7,12 @@ import java.io.*;
 class Peer {
     public static void main(String[] args)throws Exception{
         String mode=args[0];
-        boolean host=!mode.equals("send")&&!mode.endsWith("Send");
         boolean reverse=mode.startsWith("reverse"),usb=reverse||mode.startsWith("usb");
+        boolean pad=mode.equals("ipad")||mode.equals("reversePad");
+        boolean modern=mode.equals("arm64")||mode.equals("reverse64");
+        int width=pad||modern?(usb&&modern?1280:960):1334;
+        int height=pad||modern?(usb&&modern?960:720):750;
+        boolean host=!mode.equals("send")&&!mode.endsWith("Send");
         boolean fast=args[3].equals("windows")&&!mode.equals("android");
         Link.Identity id=null;
         if(host){
@@ -32,13 +36,25 @@ class Peer {
                 if(args[0].equals("wrong"))throw new AssertionError();
                 ch.names((args[0].equals("android")?"\u200d":"\u200b")+"Тест",usb);
                 if(!mode.equals("android")&&(fast||usb&&host)!=(ch.usb!=null))throw new AssertionError("feedback");
-                if(!ch.adaptive||!ch.peerType.equals("phone"))throw new AssertionError();
+                if(!ch.adaptive||!ch.peerType.equals(pad||modern?"tablet":"phone"))throw new AssertionError();
                 ch.screenKey(host,"0123456789abcdef0123456789abcdef",java.util.Map.of(),"");
                 if(host){
                     ch.signal(Link.WAIT);
-                    if(!args[0].equals("android")&&(ch.in.read()!= (args[0].equals("extend")||reverse?14:13)
-                        ||ch.in.readInt()!=1334||ch.in.readInt()!=750||ch.in.readBoolean()))throw new AssertionError();
-                    if(fast){
+                    if(!args[0].equals("android")&&(ch.in.read()!= (pad||modern||args[0].equals("extend")||reverse?14:13)
+                        ||ch.in.readInt()!=width||ch.in.readInt()!=height||ch.in.readBoolean()!=pad))throw new AssertionError();
+                    if(fast&&pad){
+                        // No CONTROL grant in view-only mode.
+                        ch.desktopStart(960,720);
+                        var image=new java.awt.image.BufferedImage(960,720,java.awt.image.BufferedImage.TYPE_INT_RGB);
+                        for(int i=0;i<4;i++){
+                            image.setRGB(10+i,10,0xffffff);
+                            var buf=new ByteArrayOutputStream();
+                            if(!javax.imageio.ImageIO.write(image,"jpg",buf)||!ch.readyVideo(100))throw new AssertionError();
+                            ch.still(buf.toByteArray());
+                            if(ch.in.read()!=Link.USB_RECEIVED||ch.in.read()!=17)throw new AssertionError();
+                            ch.usb.received();
+                        }
+                    }else if(fast){
                         long grant=0x1234_5678_89ab_cdefL;
                         ch.control(grant);
                         for(int kind=24;kind<=31;kind++){

@@ -15,15 +15,16 @@ frameworks=(-framework Foundation -framework UIKit -framework CoreGraphics -fram
 clang "${flags[@]}" -c link.c -o build/ios-link.o
 clang "${flags[@]}" -c cable.c -o build/ios-cable.o
 for target in Setup Upload Flowly; do
-    files=("$target.m")
+    files=("$target.m" Diagnostics.m)
     output="$app/PlugIns/$target.appex/$target"
-    extra=(-fapplication-extension -Wl,-e,_NSExtensionMain -lextension)
+    extra=(-DFLOWLY_EXTENSION -fapplication-extension -Wl,-e,_NSExtensionMain -lextension)
     if [ "$target" = Flowly ]; then
-        files=(App.m Theme.m Art.m Settings.m Broadcast.m Viewer.m Near.m Overlay.m)
+        files=(App.m Diagnostics.m Theme.m Art.m Settings.m Broadcast.m Viewer.m Near.m Overlay.m)
         output="$app/Flowly"
         extra=()
     elif [ "$target" = Upload ]; then
-        files+=(SessionControl.m Remote.c)
+        files+=(SessionControl.m Remote.c DisplayContact.c)
+        extra+=(-weak_framework IOKit -framework Security)
     elif [ "$target" = Setup ]; then
         files+=(Theme.m Art.m)
     fi
@@ -39,9 +40,11 @@ sed 's/fill="#040961"/fill="none"/' ../flowly-windows/mark.svg |
 for spec in Folly:156 Icon60@2x:120 Icon60@3x:180 Icon76:76 Icon76@2x:152 Icon83.5@2x:167; do
     rsvg-convert -w "${spec#*:}" ../flowly-windows/mark.svg -o "$app/${spec%:*}.png"
 done
+convert LegacyIcon.png -resize 144x144 -strip PNG24:"$app/Icon72@2x.png"
+convert LegacyIcon.png -resize 72x72 -strip PNG24:"$app/Icon72.png"
 cp "$ssl/LICENSE.txt" "$app/OpenSSL.txt"
 cp ../flowly-windows/BouncyCastle-LICENSE.txt "$app/"
-meow build package rootless
+if command -v meow >/dev/null; then meow build package rootless; else bash package.sh; fi
 dpkg-deb -I build/flowly-ios.deb
 python3 verify.py
 sha256sum build/flowly-*.deb

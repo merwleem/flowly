@@ -1,12 +1,12 @@
 #import "SessionControl.h"
-#import "Remote.h"
+#import "DisplayContact.h"
 #include <sys/stat.h>
 
 @implementation SessionControl {
     NSString *_session,*_state;
     int _channel;
-    LocalPointer _pointer;
-    CGSize _size;
+    DisplayContact _contact;
+    int _turns;
     dispatch_source_t _watch;
     uint64_t _grant,_announced;
     double _updated,_deadline,_lastMove,_network;
@@ -14,7 +14,7 @@
 }
 -(instancetype)initWithSession:(NSString *)session{
     if((self=[super init])){
-        _channel=-1;_pointer.fd=-1;_session=[session copy];_state=@"waiting";
+        _channel=-1;_session=[session copy];_state=@"waiting";
         if(!session)return self;
         struct sockaddr_un addr;
         if(localAddress(session,&addr)){
@@ -45,10 +45,10 @@
         [self state:@"starting"];
     }
 }
--(void)firstFrame:(CGSize)size{
+-(void)firstFrame:(CGSize)size turns:(int)turns{
     @synchronized(self){
-        _size=size;
-        _offered=_compatible&&!_cancelled;
+        _turns=turns;
+        _offered=_compatible&&!_cancelled&&size.width>0&&size.height>0;
         [self state:_offered?@"ready":@"view"];
     }
 }
@@ -56,14 +56,14 @@
     @synchronized(self){
         if(_closed)return;
         _cancelled=YES;_offered=NO;_grant=0;
-        localPointerClose(&_pointer);
+        displayContactEnd(&_contact);
         if(_compatible)[self state:@"revoked"];
     }
 }
 -(void)watch{
     double now=NSProcessInfo.processInfo.systemUptime;
     LocalCommand c={0};
-    BOOL connect=NO,stop=NO;
+    BOOL stop=NO;
     @synchronized(self){
         if(_closed||_ended)return;
         if(_channel>=0){
@@ -73,25 +73,15 @@
         if(c.action==EndNow){[self cancel];stop=_ended=YES;}
         else if(c.action==RevokeNow)[self cancel];
         else if(c.action==AllowOnce&&_offered&&!_cancelled&&now>=c.time&&now-c.time<3){
-            _offered=NO;connect=YES;
-        }
-    }
-    LocalPointer candidate={.fd=-1};
-    if(connect)localPointerOpen(&candidate,c.port?5901:5900,c.password);
-    OPENSSL_cleanse(&c,sizeof c);
-    now=NSProcessInfo.processInfo.systemUptime;
-    @synchronized(self){
-        if(_closed){localPointerClose(&candidate);return;}
-        if(connect){
-            if(candidate.fd>=0&&!_cancelled&&now-_network<2&&localPointerMatches(&candidate,_size.width,_size.height)){
-                _pointer=candidate;
+            _offered=NO;
+            if(now-_network<2&&displayContactBegin(&_contact,_turns)){
                 while(!_grant)arc4random_buf(&_grant,sizeof _grant);
                 _deadline=now+1800;[self state:@"active"];
             }else{
-                localPointerClose(&candidate);[self state:@"failed"];
+                [self state:@"failed"];
             }
         }
-        if(_grant&&(now>=_deadline||now-_network>3||(_pointer.held&&now-_lastMove>1.5)||!localPointerLive(&_pointer)))
+        if(_grant&&(now>=_deadline||now-_network>3||(_contact.pointer.held&&now-_lastMove>1.5)||!displayContactAvailable(&_contact)))
             [self cancel];
         if(now-_updated>=1||!_updated){
             _updated=now;
@@ -123,7 +113,7 @@
     @synchronized(self){
         if(_cancelled||!_grant||_grant!=_announced||memcmp(b,&_grant,8))return YES;
         _lastMove=NSProcessInfo.processInfo.systemUptime;
-        if(_lastMove>=_deadline||!localPointerInput(&_pointer,_grant,b,12+4*b[11]))[self cancel];
+        if(_lastMove>=_deadline||!localPointerInput(&_contact.pointer,_grant,b,12+4*b[11]))[self cancel];
     }
     return YES;
 }
@@ -132,7 +122,7 @@
         if(_closed)return;
         _closed=YES;_grant=0;
         if(_watch){dispatch_source_cancel(_watch);_watch=nil;}
-        localPointerClose(&_pointer);
+        displayContactEnd(&_contact);
         if(_channel>=0){
             close(_channel);_channel=-1;
             struct sockaddr_un addr;

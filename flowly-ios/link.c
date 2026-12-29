@@ -178,7 +178,7 @@ int begin_screen(SSL *s,int host,int extend,int width,int height,int tablet,int 
     static const char caps[]="\026\020\027\017\030\016\031\011\032\010\033\005\034\004\035\003\036\002";
     unsigned char name[192],b[192];
     // A hint for Windows encoder settings. Keep the existing capability suffix intact.
-    int n=snprintf((char*)name,sizeof name,"%s\021\025\022\024%s%s",tablet?"\u200ciPad":"\u200diPhone",
+    int n=snprintf((char*)name,sizeof name,"%s%s%s\021\025\022\024%s%s",tablet?"\u200ciPad":"\u200diPhone",!wired&&!jpeg?"\014\032":"",host&&!wired?"\017\027":jpeg&&!wired?"\016\030":"",
         wired&&!host?"\023\023\024\022\025\021":"",caps);
     REQUIRE(send_field(s,name,n));
     n=field(s,b,sizeof b);
@@ -188,6 +188,13 @@ int begin_screen(SSL *s,int host,int extend,int width,int height,int tablet,int 
     // need explicit support from the authenticated Windows peer.
     *fastPC=pc&&(wired?(n>=26&&!memcmp(b+n-26,"\021\025\023\023\024\022\025\021",8)):
                         (n>=24&&!memcmp(b+n-24,"\021\025\024\022\025\021",6)));
+    // A mobile viewer opts into ACKs separately from PC input and rotation.
+    if(host&&!wired&&!pc&&n>=26&&!memcmp(b+n-26,"\017\027\020\026\024\022\025\021",8))
+        *fastPC=n>=28&&!memcmp(b+n-28,"\014\032",2)?AndroidPointer:AndroidFeedback;
+    // Keep ACK pacing independent of single-pointer input. No capability
+    // grants control: the owner must still allow the current session.
+    if(!wired&&!pc&&host&&n>=24&&!memcmp(b+n-24,"\014\032\021\025\022\024",6))*fastPC=ApplePointer;
+    if(!wired&&!pc&&!host&&n>=26&&!memcmp(b+n-26,"\014\032\017\027\021\025\022\024",8))*fastPC=ApplePointer;
     REQUIRE(host||pc||!extend);
     if(wired&&!host)REQUIRE(pc&&n>=24&&!memcmp(b+n-24,"\023\023\024\022\025\021",6));
     REQUIRE(RAND_bytes(b,16)&&send_all(s,b,16)&&receive_all(s,b,16));

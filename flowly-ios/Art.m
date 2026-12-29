@@ -1,4 +1,6 @@
 #import "Theme.h"
+#import "LogSymbols.h"
+#import "LegacySkin.h"
 
 static void box(CGRect r,CGFloat radius,UIColor *color){
     [color setFill];[[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:radius] fill];
@@ -23,6 +25,7 @@ static void flower(CGPoint c,CGFloat a,int count,UIColor *color){
     [path closePath];[color setFill];[path fill];
 }
 UIImage *flowSymbol(FlowIcon kind,CGFloat size,UIColor *ink){
+    if(kind==ShareLogIcon||kind==TrashIcon)return logSymbol(kind==TrashIcon,size,ink);
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(size,size),NO,0);
     CGContextRef ctx=UIGraphicsGetCurrentContext();CGContextScaleCTM(ctx,size/24,size/24);
     UIBezierPath *p=[UIBezierPath bezierPath];
@@ -80,45 +83,6 @@ UIImage *flowSymbol(FlowIcon kind,CGFloat size,UIColor *ink){
 }
 
 // Use cached device images and animate their layers. No per-frame redraw on an A8.
-static UIImage *device(FlowTheme *theme,BOOL phone){
-    CGFloat w=phone?62:136,h=phone?116:80,r=phone?11:7;
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(w+16,h+36),NO,0);
-    CGContextRef g=UIGraphicsGetCurrentContext();CGContextTranslateCTM(g,8,8);
-    UIColor *edge=rgb(blend(0x17152a,theme.seed,.22));
-    if(!phone){
-        box(CGRectMake(w/2-9,h,18,21),3,edge);
-        box(CGRectMake(w/2-28,h+17,56,6),3,edge);
-    }
-    box(CGRectMake(-5,-1,w+11,h+10),r+4,[edge colorWithAlphaComponent:.32]);
-    box(CGRectMake(-5,-5,w+10,h+10),r+4,edge);
-    CGContextSaveGState(g);
-    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0,0,w,h) cornerRadius:r] addClip];
-    box(CGRectMake(0,0,w,h),0,rgb(0xffaf92));
-    CGFloat d=MIN(w,h)*.47;
-    box(CGRectMake(w*.67-d/2,h*.33-d/2,d,d),d/2,rgb(0xffedab));
-    CGFloat waves[][3]={{.46,.06,.86},{.63,1.12,.17},{.79,.45,1.1}};
-    NSArray *shades=@[rgb(blend(0xffffff,theme.seed,.51)),rgb(blend(0x7743db,theme.seed,.68)),rgb(blend(0x231842,theme.seed,.34))];
-    for(int i=0;i<3;i++){
-        UIBezierPath *path=[UIBezierPath bezierPath];[path moveToPoint:CGPointMake(-2,h*waves[i][0])];
-        [path addCurveToPoint:CGPointMake(w+3,h*(waves[i][0]-.06))
-                controlPoint1:CGPointMake(w*.38,h*waves[i][1]) controlPoint2:CGPointMake(w*.7,h*waves[i][2])];
-        [path addLineToPoint:CGPointMake(w+3,h+2)];[path addLineToPoint:CGPointMake(-2,h+2)];
-        [shades[i] setFill];[path fill];
-    }
-    if(phone){
-        box(CGRectMake(w*.5-10,3,20,4),2,edge);
-        box(CGRectMake(w*.5-11,h-6,22,2),1,UIColor.whiteColor);
-    }
-    CGContextRestoreGState(g);
-    UIImage *image=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();return image;
-}
-static void drift(UIView *view,NSString *path,CGFloat a,CGFloat b,double time){
-    if(!motionEnabled())return;
-    CABasicAnimation *anim=[CABasicAnimation animationWithKeyPath:path];
-    anim.fromValue=@(a);anim.toValue=@(b);anim.duration=time;anim.autoreverses=YES;anim.repeatCount=HUGE_VALF;
-    anim.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [view.layer addAnimation:anim forKey:path];
-}
 @interface FlowArt : UIView
 @property(nonatomic,strong) FlowTheme *colors;
 @property(nonatomic,strong) UIView *group;
@@ -128,7 +92,7 @@ static void drift(UIView *view,NSString *path,CGFloat a,CGFloat b,double time){
     [super layoutSubviews];
     if(!_group)return;
     CGFloat w=self.bounds.size.width,h=self.bounds.size.height;
-    _group.center=CGPointMake(w/2,h/2);CGFloat s=MIN(w/326.,h/188.);
+    _group.center=CGPointMake(w/2,h/2);CGFloat s=MIN(w/412.,h/180.);
     _group.transform=CGAffineTransformMakeScale(s,s);
 }
 -(void)drawRect:(CGRect)dirty{
@@ -144,35 +108,29 @@ static void drift(UIView *view,NSString *path,CGFloat a,CGFloat b,double time){
     CGContextRef g=UIGraphicsGetCurrentContext();
     CGContextTranslateCTM(g,w/2,h/2);CGContextScaleCTM(g,scale,scale);
     flower(CGPointZero,81,10,[_colors.primary colorWithAlphaComponent:.19]);
-    star(CGPointMake(-125,-45),14,_colors.primary);star(CGPointMake(126,-57),16,rgb(0xf97c4a));
+    star(CGPointMake(-125,-45),14,_colors.primary);star(CGPointMake(126,-57),16,_colors.primary);
     star(CGPointMake(103,-71),7,_colors.primary);star(CGPointMake(-121,46),9,_colors.primary);
-    UIBezierPath *wave=[UIBezierPath bezierPath];[wave moveToPoint:CGPointMake(-4,70)];
-    for(int i=0;i<3;i++){
-        CGFloat x=-4+20*i;
-        [wave addCurveToPoint:CGPointMake(x+20,70) controlPoint1:CGPointMake(x+10,58) controlPoint2:CGPointMake(x+10,82)];
-    }
-    [_colors.primary setStroke];wave.lineWidth=3.5;wave.lineCapStyle=kCGLineCapRound;[wave stroke];
 }
 @end
 UIView *flowPaper(FlowTheme *theme){
+    if(theme.classic){
+        UIView *v=[UIView new];v.userInteractionEnabled=NO;
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(7,2),YES,0);
+        [theme.paper setFill];UIRectFill(CGRectMake(0,0,7,2));
+        [[UIColor colorWithWhite:0 alpha:.06] setFill];UIRectFillUsingBlendMode(CGRectMake(0,0,1,2),kCGBlendModeNormal);
+        [[UIColor colorWithWhite:1 alpha:.10] setFill];UIRectFillUsingBlendMode(CGRectMake(1,0,1,2),kCGBlendModeNormal);
+        v.backgroundColor=[UIColor colorWithPatternImage:UIGraphicsGetImageFromCurrentImageContext()];
+        UIGraphicsEndImageContext();return v;
+    }
     FlowArt *art=[FlowArt new];art.colors=theme;art.userInteractionEnabled=NO;art.backgroundColor=theme.paper;
     art.contentMode=UIViewContentModeRedraw;return art;
 }
 UIView *flowHero(FlowTheme *theme){
+    LegacyArt *hero=[LegacyArt new];hero.seed=theme.seed;hero.dark=theme.dark;
+    if(theme.classic)return hero;
     FlowArt *art=(FlowArt *)flowPaper(theme);art.backgroundColor=theme.tonal;
-    art.layer.cornerRadius=40;art.clipsToBounds=YES;art.group=[[UIView alloc]initWithFrame:CGRectMake(0,0,326,188)];
-    [art addSubview:art.group];
-    for(int i=0;i<2;i++){
-        UIImageView *screen=[[UIImageView alloc]initWithImage:device(theme,i==1)];
-        screen.center=i?CGPointMake(93,103):CGPointMake(218,93);
-        screen.transform=CGAffineTransformMakeRotation(i?-.15:.08);
-        [art.group addSubview:screen];drift(screen,@"transform.translation.y",i?-4:4,i?4:-4,1.85);
-    }
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(66,66),NO,0);
-    flower(CGPointMake(33,33),29,10,theme.spark);
-    [flowSymbol(CastIcon,30,rgb(0x282044)) drawAtPoint:CGPointMake(18,18)];
-    UIImageView *seal=[[UIImageView alloc]initWithImage:UIGraphicsGetImageFromCurrentImageContext()];
-    UIGraphicsEndImageContext();seal.center=CGPointMake(143,99);
-    [art.group addSubview:seal];drift(seal,@"transform.scale",.94,1.05,1.3);
+    art.layer.cornerRadius=40;art.clipsToBounds=YES;
+    hero.frame=CGRectMake(0,0,380,150);
+    art.group=hero;[art addSubview:hero];
     return art;
 }

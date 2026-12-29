@@ -39,8 +39,11 @@ static inline int bitrateFor(int wired,int light,int level){
     const int reduced[]={850000,640000,520000,450000};
     return wired?4000000:(light?reduced[level]:normal[level]);
 }
+static inline int captureRate(int wired,int light){
+    return !wired&&light?30:60;
+}
 static inline int pictureDue(VideoPacing *p,double now,int fps){
-    if(p->count>=2||now+.001<p->next)return 0;
+    if(p->count>=2||now+.003<p->next)return 0;
     // Carry fractional frame time across callbacks: a 30 Hz source can
     // deliver 24 fps without collapsing to every second sample.
     double interval=1./fps;

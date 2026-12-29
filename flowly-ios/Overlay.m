@@ -132,12 +132,17 @@ typedef NS_ENUM(NSInteger, InputMode){ViewOnly,Direct,Trackpad};
     [UIView animateWithDuration:motionEnabled()?.28:0 animations:^{[self fit:self.superview.bounds.size];[self layoutIfNeeded];}];
 }
 -(void)setAllowed:(BOOL)allowed{
-    [self cancelTouches];_allowed=allowed;_mode=ViewOnly;[self refresh];
-    if(!allowed&&self.window)[self notice:@"Управление отключено на ПК"];
+    [self cancelTouches];_allowed=allowed;_mode=allowed&&_viewer.mobile?Direct:ViewOnly;[self refresh];
+    if(_viewer.mobile){
+        [_esc setTitle:@"Назад" forState:UIControlStateNormal];
+        [_home setTitle:@"Домой" forState:UIControlStateNormal];
+        if(allowed)[self notice:_viewer.singlePointer?@"Управление одним пальцем. Для зума выберите «Просмотр».":@"Касания включены. Для зума картинки выберите «Просмотр»."];
+    }
+    if(!allowed&&self.window)[self notice:@"Управление отключено"];
 }
 -(void)refresh{
     _modes.hidden=!_allowed;_pad.hidden=!_viewer.trackpad;_cursor.hidden=_mode!=Trackpad;
-    _home.hidden=_esc.hidden=_mode==ViewOnly;
+    _home.hidden=_esc.hidden=_mode==ViewOnly||_viewer.singlePointer;
     for(UIButton *button in _modes.arrangedSubviews){
         BOOL active=button.tag==_mode;
         button.backgroundColor=active?_theme.primary:UIColor.clearColor;
@@ -210,7 +215,7 @@ typedef NS_ENUM(NSInteger, InputMode){ViewOnly,Direct,Trackpad};
     if(_mode==Direct)[self direct:TouchMove];
 }
 -(void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event{
-    if(_touches.count+touches.count>2){[self cancelTouches];return;}
+    if(_touches.count+touches.count>((_mode==Direct&&_viewer.singlePointer)?1:2)){[self cancelTouches];return;}
     if(_mode==Trackpad&&_pointer.drag){[self cancelTouches];return;}
     for(UITouch *touch in touches){
         [_touches addObject:touch];_first=[self centerOfFingers];

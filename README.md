@@ -11,14 +11,18 @@
 | Mac с чипом Apple M1 или новее | [macOS 12.3+ · Apple Silicon](https://github.com/merwleem/flowly/releases/download/v2.19.3/flowly-2.19.3-macOS-arm64.zip) |
 | Mac с процессором Intel | [macOS 12.3+ · Intel](https://github.com/merwleem/flowly/releases/download/v2.19.3/flowly-2.19.3-macOS-x86_64.zip) |
 | Windows 10/11 x64 | [Установщик 2.19.13](https://github.com/merwleem/flowly/releases/download/v2.19.13/flowly-2.19.13-Windows-x64-Setup.exe) |
-| Android 8+ | [Stable 2.19.15](https://github.com/merwleem/flowly/releases/download/v2.19.15/flowly-2.19.15-stable.apk) |
-| iPhone и iPad с джейлбрейком | [Rootful](https://github.com/merwleem/flowly/releases/download/v2.19.10/flowly-2.19.10-iOS-arm64-rootful.deb) · [iOS 15 rootless](https://github.com/merwleem/flowly/releases/download/v2.19.10/flowly-2.19.10-iOS15-arm64-rootless.deb) · [Legacy iOS 6–10](https://github.com/merwleem/flowly/releases/download/v2.19.7/flowly-2.19.7-iOS6-10-Legacy.deb) |
+| Android 8+ | [Stable 2.19.16](https://github.com/merwleem/flowly/releases/download/v2.19.16/flowly-2.19.16-stable.apk) |
+| iPhone и iPad с джейлбрейком | [Rootful](https://github.com/merwleem/flowly/releases/download/v2.19.10/flowly-2.19.10-iOS-arm64-rootful.deb) · [iOS 15 rootless](https://github.com/merwleem/flowly/releases/download/v2.19.10/flowly-2.19.10-iOS15-arm64-rootless.deb) · [Legacy iOS 6–10](https://github.com/merwleem/flowly/releases/download/v2.19.16/flowly-2.19.16-iOS6-10-Legacy.deb) |
 
 Сборки для Mac и iOS тестовые. На Mac распакуй ZIP и перенеси flowly в «Программы». [Первый запуск и разрешения macOS](flowly-macos/README.md). Для iPhone 6 с iOS 12.5.8 нужен **rootful**. [Инструкция для iOS](flowly-ios/README.md).
 
 Для Android установи **flowly Stable**. Версия 2.14 устанавливается рядом с 2.12 и хранит свои настройки отдельно. Останови ожидание в старой версии и закрой её, чтобы приложения не делили сетевые порты. Доверенные устройства нужно добавить заново.
 
 Дальше используй **Настройки → Проверить обновления**. Приложение выбирает последний стабильный файл своей платформы и сверяет SHA-256. Android дополнительно проверяет пакет и подпись. При первой установке обновления Android может попросить разрешить установку из flowly Stable. Для Windows подтверди запуск установщика.
+
+## Android и iOS Legacy 2.19.16
+
+Если на телефоне появлялось «Порт 42781 занят», обнови **оба устройства**. На Android открой «Беспроводное → Показать свой экран → Создать код». В Legacy на iPad выбери Wi-Fi и режим просмотра, укажи телефон или его локальный IP и введи шесть цифр. Подтверди показ на телефоне. Резервный порт выбирается автоматически.
 
 ## Что нового в Windows 2.19.13
 
@@ -37,7 +41,7 @@
 ## iOS 2.19.10 · актуальная версия
 
 - Прямые касания через соединение трансляции теперь не требуют VNC и AssistiveTouch на поддерживаемом устройстве arm64 с джейлбрейком. Функция экспериментальная; разрешение выдаётся на сеанс. [Требования и режимы](flowly-ios/README.md#прямые-касания-без-vnc-и-assistivetouch).
-- Legacy 2.19.7 по-прежнему отдельная сборка для iOS 6–10.
+- Для iOS 6–10 доступна отдельная сборка Legacy 2.19.16.
 
 ## Что нового в 2.18.1 · macOS
 

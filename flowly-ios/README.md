@@ -95,9 +95,11 @@ python3 tests/discovery.py
 
 Можно передать `LEGACY_JAR=/путь/к/flowly.jar` от Windows 2.17.0 для дополнительного прогона. Тесты используют локальные сокеты и OpenSSL Linux. `tests/input.c` проверяет жесты, палитры и очереди кадров. `tests/remote.c` проверяет последовательность касаний, повороты и отмену на тестовом обработчике. В `flowly-windows/tests` есть тест usbmux `AppleCheck.java` и проверка Windows на синтетическом видео `IosCheck.java`. Реальная задержка, касания, ReplayKit, системный ввод, USB и VDD требуют проверки на оборудовании.
 
-### flowly Legacy 2.19.7 · iOS 6–10
+### flowly Legacy 2.19.16 · iOS 6–10
 
-Установите [Legacy DEB 2.19.7](https://github.com/merwleem/flowly/releases/download/v2.19.7/flowly-2.19.7-iOS6-10-Legacy.deb) на устройство с джейлбрейком. Внутри armv7 (iOS 6+) и arm64 (iOS 7+). Это отдельное приложение для приёма экрана. На iOS 6–7 нужен отправитель с JPEG (ПК), с iOS 8 доступен H.264. Передача собственного экрана, ReplayKit и приём касаний в Legacy не входят.
+Установите [Legacy DEB 2.19.16](https://github.com/merwleem/flowly/releases/download/v2.19.16/flowly-2.19.16-iOS6-10-Legacy.deb) на устройство с джейлбрейком. Внутри armv7 (iOS 6+) и arm64 (iOS 7+). Это отдельное приложение для приёма экрана. На iOS 6–7 ПК или Android передают JPEG, с iOS 8 доступен H.264. Передача собственного экрана, ReplayKit и приём касаний в Legacy не входят.
+
+Для просмотра экрана Android обновите телефон и Legacy до 2.19.16. На телефоне нажмите «Беспроводное → Показать свой экран → Создать код». На iPad выберите Wi-Fi и просмотр экрана, укажите телефон в списке или введите его IP. Введите шесть цифр и подтвердите показ на телефоне. Если порт 42781 занят, Legacy находит 42784 или 42786 автоматически. Номер порта вводить не нужно.
 
 Откройте показ на ПК. В Legacy выберите Wi-Fi, нажмите на список устройств для переключения или введите IP, затем код. По USB используйте код с ПК. Для расширения рабочего стола нужен драйвер виртуального дисплея Windows.
 
@@ -105,7 +107,7 @@ python3 tests/discovery.py
 
 Поиск в Wi-Fi проверяет как объявления устройств, так и открытые сеансы показа по коду. Если широковещательный трафик блокируется, введите IP компьютера вручную. Устройства должны иметь прямой доступ друг к другу.
 
-Для сборки на Linux задайте LEGACY_DEPS (абсолютный путь). В нём нужны linux/iphone/bin из Theos, sdks-master/iPhoneOS10.3.sdk для заголовков и iPhoneOS11.4.sdk для линковки, исходники openssl-3.5.10 из архива, проверенного в openssl.sh, и ldid в PATH. Также нужны ImageMagick, Python 3 и dpkg. Запустите bash legacy-ssl.sh armv7, bash legacy-ssl.sh arm64, затем bash legacy.sh. DEB появится в build.
+Для сборки на Linux задайте LEGACY_DEPS (абсолютный путь). В нём нужны linux/iphone/bin из Theos, sdks-master/iPhoneOS10.3.sdk для заголовков и iPhoneOS11.4.sdk для линковки, исходники openssl-3.5.10 из архива, проверенного в openssl.sh, и ldid в PATH. Для линковки с iPhoneOS12.4.sdk укажите путь к нему в LEGACY_LINK_SDK. Также нужны ImageMagick, Python 3 и dpkg. Запустите bash legacy-ssl.sh armv7, bash legacy-ssl.sh arm64, затем bash legacy.sh. DEB появится в build.
 
 ## flowly 2.19.4
 

@@ -81,6 +81,7 @@ final class Session {
         modeChosen.countDown();
     }
     volatile String peer="",address="",result="";
+    volatile int offerPort=Lan.PORT;
     volatile boolean closed,joined,monitor;
     MonitorActivity window;
     volatile String trusted="",pairKey="";
@@ -375,14 +376,15 @@ final class Session {
         try{
             identity=Host.identity();
             if(closed)return;
-            ServerSocket server=wired?Host.listen(UsbPort.endpoint(),4):Host.listenLan(Lan.PORT,4,Lan.primary());
+            ServerSocket server=wired?Host.listen(UsbPort.endpoint(),4):Host.screen(Lan.primary());
             listener=server;
             if(closed){server.close();return;}
+            offerPort=server.getLocalPort();
             if(!wired&&trusted.isEmpty())try{
                 DatagramSocket udp=new DatagramSocket(null);
                 discovery=udp;
                 udp.setReuseAddress(true);
-                udp.bind(new InetSocketAddress(Lan.PORT));
+                udp.bind(new InetSocketAddress(offerPort));
                 Lan.work("discover",()->Lan.respond(app,udp));
             }catch(SocketException|SecurityException ignored){Lan.close(discovery);}
             if(!wired)address=server.getInetAddress().isAnyLocalAddress()?Lan.ips():server.getInetAddress().getHostAddress();
@@ -448,7 +450,7 @@ final class Session {
                 if(authenticated)fail(DISCONNECTED);
                 else if(identity==null)fail("Не удалось создать сертификат сеанса. Перезапустите flowly и попробуйте ещё раз.");
                 else if(wired)fail("Не удалось запустить USB. Закройте другой сеанс и повторите.");
-                else if(ex instanceof BindException)fail("Порт "+Lan.PORT+" занят. Закройте другой сеанс или вторую копию flowly и создайте код ещё раз.");
+                else if(ex instanceof BindException)fail("Все порты показа заняты. Закройте другие сеансы flowly и создайте код ещё раз.");
                 else if(ex instanceof SecurityException)fail("Android запретил подключение. Проверьте доступ flowly к локальной сети в настройках приложения.");
                 else fail("Не удалось открыть подключение. Проверьте Wi-Fi или точку доступа и попробуйте ещё раз.");
             }
@@ -484,25 +486,25 @@ final class Session {
     private void connect(){
         boolean badCode=false;
         try{
-            List<InetAddress> addresses;
+            List<InetSocketAddress> addresses;
             if(wired){
                 listener=Host.listen(UsbPort.endpoint(),2);
                 if(closed){Lan.close(listener);return;}
                 expiry=SystemClock.elapsedRealtime()+VALID;
                 post(()->{change(Phase.OFFER);main.postDelayed(expiryCheck,VALID);});
-                addresses=Collections.singletonList(InetAddress.getByName("127.0.0.1"));
+                addresses=Collections.singletonList(UsbPort.endpoint());
             }else if(reverse){
-                try{addresses=Collections.singletonList(Trusted.request(this));}
+                try{addresses=ScreenPorts.at(Trusted.request(this));}
                 catch(Exception e){fail("Нет ответа. Включите ожидание на другом устройстве. Если там удалили привязку, подключитесь заново по коду.");return;}
             }else if(manual.isEmpty()){
                 discovery=new DatagramSocket();
-                try{addresses=Lan.search(discovery);}finally{Lan.close(discovery);}
-            }else addresses=Collections.singletonList(Lan.parse(manual));
+                try{addresses=Lan.offers(discovery,ScreenPorts.ALL);}finally{Lan.close(discovery);}
+            }else addresses=ScreenPorts.at(Lan.parse(manual));
             if(addresses.isEmpty()){
                 fail("Устройство не найдено. Откройте на нём «Показать экран» и проверьте, что оба устройства в одной сети. Можно указать IP вручную.");
                 return;
             }
-            for(InetAddress addr:addresses){
+            for(InetSocketAddress endpoint:addresses){
                 if(closed)return;
                 Socket attempt=wired?listener.accept():new Socket();
                 socket=attempt;
@@ -510,10 +512,10 @@ final class Session {
                     if(wired){
                         Lan.close(listener);
                         UsbPort.announce(attempt,false);
-                    }else attempt.connect(new InetSocketAddress(addr,Lan.PORT),3500);
+                    }else attempt.connect(endpoint,2200);
                     if(closed){Lan.close(attempt);return;}
                     post(()->change(Phase.CHECK));
-                    Link ch=new Link(attempt,null,password());
+                    Link ch=new Link(attempt,null,password(),wired?15000:1800);
                     String other=ch.names((app.getResources().getConfiguration().smallestScreenWidthDp>=600?"\u200c":"\u200d")+name+(!host&&!wired?Link.V_IOS_POINTER+Link.V_IOS_ACK:"")+(!host||android.os.Build.VERSION.SDK_INT>=33?Link.V_TEXT:""),wired);if(!ch.peerType.isEmpty())History.prefs(app).edit().putString("kind."+other,ch.peerType).apply();
                     pairing(ch);
                     if(!trusted.isEmpty()){

@@ -81,6 +81,10 @@ final class Link implements Closeable {
     }
 
     Link(Socket socket, Identity server, String code) throws Exception {
+        this(socket,server,code,15000);
+    }
+
+    Link(Socket socket, Identity server, String code,int greetingTimeout) throws Exception {
         boolean host=server!=null;
         socket.setTcpNoDelay(true);
         if(socket.getInetAddress().isLoopbackAddress())socket.setSendBufferSize(65536);
@@ -97,7 +101,11 @@ final class Link implements Closeable {
             ssl.init(new KeyManager[]{server},null,null);
         } else {
             DataInputStream raw=new DataInputStream(socket.getInputStream());
+            // A different local service may hold the default screen port.
+            // A real host sends its greeting immediately, before TLS or PIN data.
+            socket.setSoTimeout(greetingTimeout);
             if(raw.readInt()!=MAGIC)throw new IOException("Wrong peer");
+            socket.setSoTimeout(15000);
             raw.readFully(pin);
             ssl.init(null,new TrustManager[]{new Pinned(pin)},null);
         }

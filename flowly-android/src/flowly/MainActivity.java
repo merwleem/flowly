@@ -1923,7 +1923,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         add(right,option(Art.DETAIL,"Журнал сбоев","Сохранить или отправить .txt",true,true,this::diagnostics),8);
         section(right,"О программе",20);
         add(right,option(Art.INFO,"О flowly","Версия, лицензии и сертификат",true,true,this::about),8);
-        add(right,center("flowly  ·  2.19.15",14,muted,450),24);
+        add(right,center("flowly  ·  2.19.16",14,muted,450),24);
         TextView credit=center("developed by merwleem :P",14,primary,500);
         credit.setPaintFlags(credit.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setMinHeight(d(48));
@@ -1988,7 +1988,7 @@ public final class MainActivity extends Activity implements Session.Ui {
         });
     }
     private void about(){
-        sheet("О программе","flowly 2.19.15  ·  Android\nРазработчик — merwleem",(dlg,col)->{
+        sheet("О программе","flowly 2.19.16  ·  Android\nРазработчик — merwleem",(dlg,col)->{
             add(col,button("Сертификат APK",Art.LOCK,primary,onPrimary,this::certificate),18);
             section(col,"Лицензии и уведомления",20);
             add(col,option(Art.PALETTE,"Material Components 1.13.0","Color Utilities · Apache 2.0",true,false,
@@ -2147,6 +2147,8 @@ public final class MainActivity extends Activity implements Session.Ui {
         if(entering)appear(code,9,95,.88f);
         clock=center("Код действует ещё 05:00",14,onTonal,500);
         add(card,clock,5);add(right,card,wide?0:22);
+        if(!s.wired&&s.offerPort!=Lan.PORT)
+            add(right,note(Art.WIFI,"Резервный порт "+s.offerPort+" · Для приёма обновите flowly на Android или iOS Legacy до 2.19.16 или новее.",muted,soft),10);
         if(s.wired){
             add(right,button("Новый код",Art.REFRESH,soft,ink,this::usbStart),12);
             if(s.host)qualityBar(s);

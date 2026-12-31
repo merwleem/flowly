@@ -9,7 +9,7 @@ import java.security.SecureRandom;
 import java.util.*;
 
 final class Lan {
-    static final int PORT=42781;
+    static final int PORT=ScreenPorts.DEFAULT;
     static final int QUERY=0x50524c51, ANSWER=0x50524c41;
     static final SecureRandom rng=new SecureRandom();
 
@@ -96,9 +96,14 @@ final class Lan {
         }
     }
 
-    static List<InetAddress> search(DatagramSocket s) throws IOException {return search(s,PORT);}
     static List<InetAddress> search(DatagramSocket s,int port) throws IOException {
-        Set<InetAddress> targets=new LinkedHashSet<>(),found=new LinkedHashSet<>();
+        List<InetAddress> addresses=new ArrayList<>();
+        for(InetSocketAddress peer:offers(s,Collections.singletonList(port)))addresses.add(peer.getAddress());
+        return addresses;
+    }
+    static List<InetSocketAddress> offers(DatagramSocket s,List<Integer> ports) throws IOException {
+        Set<InetAddress> targets=new LinkedHashSet<>();
+        Set<InetSocketAddress> found=new LinkedHashSet<>();
         targets.add(InetAddress.getByName("255.255.255.255"));
         for(InterfaceAddress iface:adapters()){
             if(iface.getBroadcast()!=null)targets.add(iface.getBroadcast());
@@ -109,7 +114,7 @@ final class Lan {
         while(SystemClock.elapsedRealtime()-start<(found.isEmpty()?4500:550)&&!s.isClosed()&&found.size()<6){
             long now=SystemClock.elapsedRealtime();
             if(last==0||now-last>=650){
-                for(InetAddress target:targets){
+                for(InetAddress target:targets)for(int port:ports){
                     try{s.send(new DatagramPacket(query,query.length,target,port));}catch(IOException ignored){}
                 }
                 last=now;
@@ -117,7 +122,8 @@ final class Lan {
             DatagramPacket p=new DatagramPacket(new byte[64],64);
             try{
                 s.receive(p);
-                if(matches(p,ANSWER)&&nonce(p)==id)found.add(p.getAddress());
+                if(matches(p,ANSWER)&&nonce(p)==id&&ports.contains(p.getPort()))
+                    found.add(new InetSocketAddress(p.getAddress(),p.getPort()));
             }catch(SocketTimeoutException ignored){}
         }
         return new ArrayList<>(found);

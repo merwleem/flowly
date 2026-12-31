@@ -3,30 +3,32 @@
 #include <net/if.h>
 #include <fcntl.h>
 #include "Discovery.h"
+#include "ScreenPorts.h"
 
 @implementation Near {
     int _fd;
     NSTimer *_timer;
     NSData *_hello;
     NSString *_beacon;
-    NSMutableDictionary *_peers,*_last;
+    NSMutableDictionary *_peers,*_last,*_ports;
     double _sent;
     unsigned char _query[12];
     BOOL _announce;
 }
+-(uint16_t)screenPort:(NSString *)ip{return [_ports[ip] unsignedShortValue];}
 -(void)stop{
     [_timer invalidate];_timer=nil;
     if(_fd>=0&&_hello)close(_fd);
     _fd=-1;_hello=nil;
     if(_peers.count&&self.changed)self.changed(@{});
-    _last=nil;_peers=nil;
+    _last=nil;_peers=nil;_ports=nil;
 }
 -(void)start{
     [self stop];
     NSUserDefaults *settings=NSUserDefaults.standardUserDefaults;
     if([settings boolForKey:@"private"])return;
     _peers=[NSMutableDictionary dictionary];_last=[NSMutableDictionary dictionary];
-    _types=[NSMutableDictionary dictionary];
+    _types=[NSMutableDictionary dictionary];_ports=[NSMutableDictionary dictionary];
     _fd=socket(AF_INET,SOCK_DGRAM,0);
     if(_fd<0)return;
     int one=1;
@@ -54,8 +56,11 @@
 }
 -(void)probe:(struct sockaddr_in)to{
     [self emit:to];
-    to.sin_len=sizeof to;to.sin_port=htons(42781);
-    sendto(_fd,_query,sizeof _query,0,(void*)&to,sizeof to);
+    to.sin_len=sizeof to;
+    for(int i=0;i<FlowPortCount;i++){
+        to.sin_port=htons(flowPorts[i]);
+        sendto(_fd,_query,sizeof _query,0,(void*)&to,sizeof to);
+    }
 }
 -(void)tick:(NSTimer *)timer{
     double now=NSProcessInfo.processInfo.systemUptime;
@@ -79,7 +84,7 @@
         struct sockaddr_in all={.sin_family=AF_INET,.sin_port=htons(42796),.sin_addr.s_addr=INADDR_BROADCAST};
         [self probe:all];
         for(NSString *ip in _last.allKeys)if(now-[_last[ip] doubleValue]>10){
-            [_last removeObjectForKey:ip];[_peers removeObjectForKey:ip];[_types removeObjectForKey:ip];changed=YES;
+            [_last removeObjectForKey:ip];[_peers removeObjectForKey:ip];[_types removeObjectForKey:ip];[_ports removeObjectForKey:ip];changed=YES;
         }
     }
     for(int i=0;i<32;i++){
@@ -88,10 +93,11 @@
         ssize_t n=recvfrom(_fd,bytes,sizeof bytes,0,(void*)&from,&size);
         if(n<0)break;
         if(n>=385||!localIP(from.sin_addr))continue;
-        if(from.sin_port==htons(42781)&&flowAnswer(_query,bytes,n)){
+        if(flowPortIndex(ntohs(from.sin_port))>=0&&flowAnswer(_query,bytes,n)){
             NSString *ip=[NSString stringWithUTF8String:inet_ntoa(from.sin_addr)];
             if(!_last[ip]&&_last.count>=32)continue;
             _last[ip]=@(now);
+            _ports[ip]=@(ntohs(from.sin_port));
             if(!_peers[ip]){
                 _peers[ip]=[NSString stringWithFormat:@"Показ по коду  ·  %@",ip];
                 changed=YES;

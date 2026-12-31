@@ -12,6 +12,7 @@
 @property(nonatomic,copy) void (^resized)(void);
 @property(nonatomic,copy) void (^stats)(NSString *);
 @property(nonatomic) BOOL usb,pcCode;
+@property(nonatomic) uint16_t screenPort;
 @property(atomic,readonly) BOOL trackpad,mobile,singlePointer;
 @property(atomic) CGSize dimensions;
 -(void)event:(uint8_t)kind points:(CGPoint *)points count:(int)count;

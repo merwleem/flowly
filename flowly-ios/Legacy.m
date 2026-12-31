@@ -240,7 +240,9 @@
         else{hint.text=@"Выберите устройство или введите локальный IP отправителя.";return;}
     }
     if(!validCode(code.text)){hint.text=@"Введите ровно шесть цифр.";return;}
-    [near stop];viewer=[Viewer new];viewer.usb=transport.selectedSegmentIndex==1;viewer.pcCode=viewer.usb;
+    viewer=[Viewer new];viewer.usb=transport.selectedSegmentIndex==1;viewer.pcCode=viewer.usb;
+    if(!viewer.usb)viewer.screenPort=[near screenPort:ip.text];
+    [near stop];
     art.hidden=YES;bar.hidden=form.hidden=YES;leave.hidden=NO;note.text=@"Подключение…";[self.view insertSubview:viewer.canvas belowSubview:note];
     [self.view setNeedsLayout];UIApplication.sharedApplication.idleTimerDisabled=YES;
     __weak Legacy *weak=self;__weak Viewer *source=viewer;

@@ -1,5 +1,6 @@
 #import "Diagnostics.h"
 #include "LegacyProfile.h"
+#include "ScreenPorts.h"
 #ifdef FLOWLY_LEGACY
 #define FLOWLY_VIDEO_IMPL
 // Weak media APIs are only reached when the iOS 8 display layer exists.
@@ -358,36 +359,35 @@ static CMSampleBufferRef sampleFor(NSData *frame,CMVideoFormatDescriptionRef fmt
 #endif
     BOOL tablet=UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH,0),^{
-        struct sockaddr_in addr={.sin_family=AF_INET,.sin_port=htons(42781)};
+        struct sockaddr_in addr={.sin_len=sizeof addr,.sin_family=AF_INET};
         NSString *result=@"Введите локальный IPv4-адрес.";
         if(self.usb||(inet_pton(AF_INET,ip.UTF8String,&addr.sin_addr)==1&&localIP(addr.sin_addr))){
-            int fd=self.usb?[self usbSocket]:socket(AF_INET,SOCK_STREAM,0);
-            @synchronized(self){
-                if(self->_closed){if(fd>=0)close(fd);return;}
-                self->_fd=fd;
-            }
-            if(fd>=0)tune(fd);
-            if(fd>=0&&!self.usb)fcntl(fd,F_SETFL,O_NONBLOCK);
-            int rc=self.usb||fd<0?0:connect(fd,(void*)&addr,sizeof addr),err=0;
-            struct pollfd p={fd,POLLOUT,0};
-            socklen_t len=sizeof err;
-            result=@"Нет связи. Проверьте IP и откройте код на отправителе.";
-            if(self.usb)result=@"Нет соединения USB. Проверьте драйвер Apple и повторите.";
-            if(fd>=0&&(!rc||(errno==EINPROGRESS&&poll(&p,1,6000)>0&&!getsockopt(fd,SOL_SOCKET,SO_ERROR,&err,&len)&&!err))){
-                fcntl(fd,F_SETFL,0);
-                SSL *s=pair_socket(fd,code.UTF8String,0);
-                result=@"Проверьте код, версию flowly и режим экрана.";
-                int fast=0;
-                int peer=s?begin_screen(s,0,extend,width,height,tablet,jpeg,self.usb,&fast):0;
-                if(peer){
-                    self->_trackpad=fast==PCFeedback;self->_singlePointer=fast==ApplePointer;
-                    self->_desktop=peer==2;self->_mobile=peer==1;
-                    dispatch_async(dispatch_get_main_queue(),^{self.status(extend?@"Второй монитор · подтвердите на ПК и дождитесь включения экрана.":@"Разрешите показ на отправителе.",NO);});
-                    result=[self receive:s];
+            result=self.usb?@"Нет соединения USB. Проверьте драйвер Apple и повторите.":@"Нет связи. Проверьте IP и откройте код на отправителе.";
+            for(int i=0;i<(self.usb?1:FlowPortCount);i++){
+                int fd=self.usb?[self usbSocket]:socket(AF_INET,SOCK_STREAM,0);
+                @synchronized(self){
+                    if(self->_closed){if(fd>=0)close(fd);return;}
+                    self->_fd=fd;
                 }
-                SSL_free(s);
+                if(fd<0)break;
+                BOOL paired=NO;
+                if(self.usb||flowConnectScreen(fd,addr,flowPortAt(self.screenPort,i))){
+                    tune(fd);
+                    SSL *s=pair_socket(fd,code.UTF8String,0);
+                    paired=s!=NULL;
+                    result=@"Проверьте код, версию flowly и режим экрана.";
+                    int fast=0;
+                    int peer=s?begin_screen(s,0,extend,width,height,tablet,jpeg,self.usb,&fast):0;
+                    if(peer){
+                        self->_trackpad=fast==PCFeedback;self->_singlePointer=fast==ApplePointer;
+                        self->_desktop=peer==2;self->_mobile=peer==1;
+                        dispatch_async(dispatch_get_main_queue(),^{self.status(extend?@"Второй монитор · подтвердите на ПК и дождитесь включения экрана.":@"Разрешите показ на отправителе.",NO);});
+                        result=[self receive:s];
+                    }
+                    SSL_free(s);
+                }
+                @synchronized(self){close(fd);self->_fd=-1;if(self->_closed||paired)break;}
             }
-            @synchronized(self){if(fd>=0)close(fd);self->_fd=-1;}
         }
         if(self->_fmt){CFRelease(self->_fmt);self->_fmt=NULL;}
         dispatch_async(dispatch_get_main_queue(),^{self.status(result,YES);});

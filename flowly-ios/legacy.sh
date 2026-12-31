@@ -10,7 +10,7 @@ for arch in armv7 arm64; do
     for f in Availability.m Legacy.m Diagnostics.m Viewer.m Near.m link.c cable.c; do
         clang "${flags[@]}" -fobjc-arc -fblocks -c "$f" -o "build/legacy-$f.o"
     done
-    clang -target "$arch-apple-ios$os" -isysroot "$D/sdks-master/iPhoneOS11.4.sdk" build/legacy-*.o -lobjc \
+    clang -target "$arch-apple-ios$os" -isysroot "${LEGACY_LINK_SDK:-$D/sdks-master/iPhoneOS11.4.sdk}" build/legacy-*.o -lobjc \
         "$D/$arch/libssl.a" "$D/$arch/libcrypto.a" -framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore -framework AVFoundation -framework CoreMedia -framework ImageIO -framework Security -Wl,-dead_strip -o "build/legacy-$arch"
 done
 pkg=build/legacy-package
@@ -18,13 +18,20 @@ app=$pkg/Applications/FlowlyLegacy.app
 mkdir -p "$pkg/DEBIAN" "$app"
 cat > "$pkg/DEBIAN/control" <<'CONTROL'
 Package: ru.merwleem.flowly.legacy
-Name: flowly Legacy
-Version: 2.19.7-1
+Name: flowly 2.19.16 · Legacy · iOS 6–10
+Version: 2.19.16-1
 Architecture: iphoneos-arm
 Maintainer: merwleem
+Author: merwleem
 Section: Multimedia
 Depends: firmware (>= 6.0), firmware (<< 11.0)
-Description: flowly screen viewer for iOS 6-10 (armv7 and arm64, rootful)
+Icon: https://merwleem.github.io/merwrepo/flowly-legacy-2.19.7.png
+Homepage: https://github.com/merwleem/flowly
+Description: Приём экрана по Wi-Fi с Android. Если порт 42781 занят, Legacy автоматически находит резервный порт.
+ Rootful · armv7 и arm64
+ .
+ Для резервного подключения установите flowly 2.19.16 или новее на Android и на iPad. Выберите телефон или введите его IP, затем код из шести цифр.
+ Для режима второго монитора в Windows нужен Virtual Display Driver.
 CONTROL
 for script in postinst postrm; do install -m755 refresh "$pkg/DEBIAN/$script"; done
 cp "$D/openssl-3.5.10/LICENSE.txt" "$app/OpenSSL.txt"
@@ -34,8 +41,8 @@ done
 python3 - "$app" <<'PY'
 import plistlib,sys
 data=dict(CFBundleIdentifier='ru.merwleem.flowly.legacy',CFBundleExecutable='FlowlyLegacy',
- CFBundleDisplayName='flowly Legacy',CFBundleName='FlowlyLegacy',CFBundleVersion='21907',
- CFBundleShortVersionString='2.19.7',CFBundlePackageType='APPL',CFBundleInfoDictionaryVersion='6.0',
+ CFBundleDisplayName='flowly Legacy',CFBundleName='FlowlyLegacy',CFBundleVersion='21916',
+ CFBundleShortVersionString='2.19.16',CFBundlePackageType='APPL',CFBundleInfoDictionaryVersion='6.0',
  CFBundleIconFiles=['Icon.png','Icon@2x.png','Icon72.png','Icon72@2x.png','Icon60@2x.png','Icon60@3x.png','Icon76.png','Icon76@2x.png','Icon83@2x.png'],UIPrerenderedIcon=True,CFBundleIconFile='Icon.png',UIDeviceFamily=[1,2],LSRequiresIPhoneOS=True,
  CFBundleSupportedPlatforms=['iPhoneOS'],MinimumOSVersion='6.0',UIRequiredDeviceCapabilities=['armv7'],
  UISupportedInterfaceOrientations=['UIInterfaceOrientation'+i for i in ('Portrait','LandscapeLeft','LandscapeRight','PortraitUpsideDown')])
@@ -46,4 +53,5 @@ PY
 lipo -create build/legacy-armv7 build/legacy-arm64 -output "$app/FlowlyLegacy"
 chmod 755 "$app/FlowlyLegacy"
 ldid -S -Hsha1 -Hsha256 "$app/FlowlyLegacy"
-dpkg-deb --root-owner-group -Zgzip --uniform-compression --build "$pkg" build/flowly-2.19.7-iOS6-10-Legacy.deb
+echo "Installed-Size: $(du -sk "$pkg/Applications" | cut -f1)" >> "$pkg/DEBIAN/control"
+dpkg-deb --root-owner-group -Zgzip --uniform-compression --build "$pkg" build/flowly-2.19.16-iOS6-10-Legacy.deb

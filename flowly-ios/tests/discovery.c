@@ -1,5 +1,6 @@
 #include "../Discovery.h"
 #include "../LegacyProfile.h"
+#include "../ScreenPorts.h"
 #include <assert.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -7,6 +8,10 @@
 #include <stdlib.h>
 
 int main(int argc,char **argv){
+    assert(flowPortAt(0,0)==42781&&flowPortAt(0,1)==42784&&flowPortAt(0,2)==42786);
+    assert(flowPortAt(42786,0)==42786&&flowPortAt(42786,1)==42781&&flowPortAt(42786,2)==42784);
+    assert(flowPortAt(42784,0)==42784&&flowPortAt(42784,1)==42781&&flowPortAt(42784,2)==42786);
+    assert(flowPortAt(1234,0)==42781&&flowPortIndex(42782)<0&&flowPortIndex(42791)<0);
     unsigned char nonce[8]={7,6,5,4,0,1,2,3},q[12],reply[64];
     flowQuery(q,nonce);
     assert(!memcmp(q,"PRLQ",4)&&!flowAnswer(q,q,12));

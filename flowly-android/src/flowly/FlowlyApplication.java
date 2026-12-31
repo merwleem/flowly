@@ -23,7 +23,7 @@ public final class FlowlyApplication extends Application {
         fmt.setTimeZone(TimeZone.getTimeZone("UTC"));return fmt.format(new Date(time));
     }
     static String header(){
-        return "flowly 2.19.15 / Android API "+Build.VERSION.SDK_INT+" / "+Build.SUPPORTED_ABIS[0];
+        return "flowly 2.19.16 / Android API "+Build.VERSION.SDK_INT+" / "+Build.SUPPORTED_ABIS[0];
     }
     @Override public void onCreate(){
         super.onCreate();

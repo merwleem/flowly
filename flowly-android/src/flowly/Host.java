@@ -12,6 +12,23 @@ import org.bouncycastle.cert.jcajce.*;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 
 final class Host {
+    static ServerSocket screen(InetAddress primary) throws IOException,InterruptedException {
+        try{return listenLan(ScreenPorts.DEFAULT,4,primary);}
+        catch(BindException busy){
+            // Retry the legacy port only once per offer cycle. The remaining
+            // ports are independent of a previous session on the default port.
+            for(int port:ScreenPorts.ALL){
+                if(port==ScreenPorts.DEFAULT)continue;
+                try{return bind(new InetSocketAddress(port),4);}
+                catch(BindException occupied){
+                    if(primary!=null)try{return bind(new InetSocketAddress(primary,port),4);}
+                    catch(BindException alsoOccupied){}
+                }
+            }
+            throw busy;
+        }
+    }
+
     // The certificate is pinned for one offer only. A shared AndroidKeyStore
     // alias can be replaced while another offer still needs its private key.
     static Link.Identity identity() throws Exception {

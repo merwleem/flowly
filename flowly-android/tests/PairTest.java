@@ -4,6 +4,32 @@ import java.net.*;
 import java.util.concurrent.*;
 import java.util.*;
 public class PairTest {
+    private static void alternatePorts()throws Exception{
+        if(!ScreenPorts.ALL.equals(Arrays.asList(42781,42784,42786)))throw new AssertionError("Port order");
+        InetAddress local=InetAddress.getByName("127.0.0.1");
+        List<InetSocketAddress> choices=ScreenPorts.at(local);
+        // Keep all earlier listeners open, just like a service occupying 42781.
+        try(ServerSocket occupied=new ServerSocket(42781);
+            ServerSocket first=Host.screen(local);
+            ServerSocket second=Host.screen(local)){
+            if(first.getLocalPort()!=42784||second.getLocalPort()!=42786)throw new AssertionError("Fallback");
+            try(Socket client=new Socket()){
+                client.connect(choices.get(2),1500);
+                second.setSoTimeout(1500);
+                try(Socket peer=second.accept()){
+                    if(!peer.getInetAddress().equals(local))throw new AssertionError();
+                }
+            }
+            try(ServerSocket unavailable=Host.screen(local)){
+                throw new AssertionError("Unexpected port");
+            }catch(BindException expected){}
+        }
+        try(ServerSocket normal=Host.screen(local)){
+            if(normal.getLocalPort()!=42781)throw new AssertionError("Did not return to default");
+        }
+        System.out.println("Both fallback ports, exhaustion and return to default verified");
+    }
+
     private static void retryPort()throws Exception{
         try(ServerSocket previous=new ServerSocket(0,1,InetAddress.getLoopbackAddress())){
             InetSocketAddress endpoint=(InetSocketAddress)previous.getLocalSocketAddress();
@@ -44,6 +70,7 @@ public class PairTest {
         float x=Touch.unit(450,90,720);
         if(x!=.5f||Touch.map(x,1080,640,640f/1080)!=540f)throw new AssertionError("Coordinate transform");
         retryPort();
+        alternatePorts();
         Link.Identity id=Host.identity();
         Link.Identity next=Host.identity();
         if(Arrays.equals(id.pin,next.pin))throw new AssertionError("Reused offer certificate");

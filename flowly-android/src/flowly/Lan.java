@@ -3,12 +3,9 @@ package ru.merwleem.flowly;
 import android.content.Context;
 import android.net.wifi.WifiManager;
 import android.os.SystemClock;
-import android.security.keystore.*;
 import java.io.*;
 import java.net.*;
-import java.security.*;
-import java.security.cert.X509Certificate;
-import java.security.spec.ECGenParameterSpec;
+import java.security.SecureRandom;
 import java.util.*;
 
 final class Lan {
@@ -17,22 +14,6 @@ final class Lan {
     static final SecureRandom rng=new SecureRandom();
 
     static String code(){return String.format(Locale.US,"%06d",rng.nextInt(1000000));}
-
-    static Link.Identity identity() throws Exception {
-        String alias="pereliv.session";
-        KeyPairGenerator gen=KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC,"AndroidKeyStore");
-        KeyGenParameterSpec spec=new KeyGenParameterSpec.Builder(alias,
-                KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
-                .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
-                // Android TLS computes its own digest and asks the keystore to sign it.
-                .setDigests(KeyProperties.DIGEST_NONE,KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA384,KeyProperties.DIGEST_SHA512)
-                .setUserAuthenticationRequired(false).build();
-        gen.initialize(spec);
-        KeyPair keys=gen.generateKeyPair();
-        KeyStore store=KeyStore.getInstance("AndroidKeyStore");
-        store.load(null);
-        return new Link.Identity(keys.getPrivate(),(X509Certificate)store.getCertificate(alias));
-    }
 
     static boolean local(InetAddress addr) {
         return addr instanceof Inet4Address && (addr.isSiteLocalAddress()||addr.isLinkLocalAddress());
@@ -67,6 +48,10 @@ final class Lan {
             }
         } catch(Exception ignored){}
         return ret;
+    }
+    static InetAddress primary(){
+        List<InterfaceAddress> all=adapters();
+        return all.isEmpty()?null:all.get(0).getAddress();
     }
     static String ips(){
         LinkedHashSet<String> ips=new LinkedHashSet<>();

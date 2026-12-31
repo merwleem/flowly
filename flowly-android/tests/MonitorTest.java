@@ -31,7 +31,7 @@ public class MonitorTest extends Instrumentation {
             server.setSoTimeout(20000);
             Session s=new Session(app,false,"123456","127.0.0.1",1);
             runOnMainSync(s::start);
-            try(Socket peer=server.accept();Link pc=new Link(peer,Lan.identity(),"123456")){
+            try(Socket peer=server.accept();Link pc=new Link(peer,Host.identity(),"123456")){
                 pc.tls.setSoTimeout(20000);
                 pc.names("\u200bWindows");
                 pc.screenKey(true,"11111111111111111111111111111111",Collections.emptyMap(),"");

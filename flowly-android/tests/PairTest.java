@@ -1,11 +1,33 @@
 package ru.merwleem.flowly;
 import java.io.*;
 import java.net.*;
-import java.security.*;
-import java.security.cert.X509Certificate;
 import java.util.concurrent.*;
 import java.util.*;
 public class PairTest {
+    private static void retryPort()throws Exception{
+        try(ServerSocket previous=new ServerSocket(0,1,InetAddress.getLoopbackAddress())){
+            InetSocketAddress endpoint=(InetSocketAddress)previous.getLocalSocketAddress();
+            CompletableFuture<Void> closing=CompletableFuture.runAsync(()->{
+                try{Thread.sleep(120);previous.close();}
+                catch(Exception ex){throw new CompletionException(ex);}
+            });
+            try(ServerSocket refreshed=Host.listen(endpoint,4)){
+                closing.get(2,TimeUnit.SECONDS);
+                if(!endpoint.equals(refreshed.getLocalSocketAddress()))throw new AssertionError("Wrong listener");
+                try(ServerSocket duplicate=Host.listen(endpoint,4)){
+                    throw new AssertionError("Replaced an active listener");
+                }catch(BindException expected){}
+            }
+        }
+        InetAddress local=InetAddress.getByName("127.0.0.1"),other=InetAddress.getByName("127.0.0.2");
+        try(ServerSocket occupied=new ServerSocket(0,1,local);
+            ServerSocket lan=Host.listenLan(occupied.getLocalPort(),4,other)){
+            if(!other.equals(lan.getInetAddress())||lan.getLocalPort()!=occupied.getLocalPort())
+                throw new AssertionError("Wrong LAN address or port");
+        }
+        System.out.println("Async close, busy port and interface-specific listener verified");
+    }
+
     public static void main(String[] args) throws Exception {
         if(FrameRate.RATES[0]!=60||FrameRate.index(-1)!=0||FrameRate.index(5)!=0||FrameRate.RATES[3]!=90||FrameRate.RATES[4]!=120)throw new AssertionError();
         for(int target:FrameRate.RATES){
@@ -21,10 +43,13 @@ public class PairTest {
                 new Touch(1,Touch.STROKE,5000,new float[]{1,1}).valid())throw new AssertionError("Invalid input accepted");
         float x=Touch.unit(450,90,720);
         if(x!=.5f||Touch.map(x,1080,640,640f/1080)!=540f)throw new AssertionError("Coordinate transform");
-        KeyStore ks=KeyStore.getInstance("PKCS12");
-        char[] pass="testpass".toCharArray();
-        try(InputStream f=new FileInputStream(args[0])){ks.load(f,pass);}
-        Link.Identity id=new Link.Identity((PrivateKey)ks.getKey("test",pass),(X509Certificate)ks.getCertificate("test"));
+        retryPort();
+        Link.Identity id=Host.identity();
+        Link.Identity next=Host.identity();
+        if(Arrays.equals(id.pin,next.pin))throw new AssertionError("Reused offer certificate");
+        id.cert.checkValidity();
+        id.cert.verify(id.cert.getPublicKey());
+        // The first offer must still be able to sign after another starts.
         for(boolean correct:new boolean[]{true,false}){
             try(ServerSocket listen=new ServerSocket(0,1,InetAddress.getLoopbackAddress())){
                 CompletableFuture<Boolean> phone=CompletableFuture.supplyAsync(()->{

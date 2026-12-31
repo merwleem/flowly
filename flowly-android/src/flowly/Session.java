@@ -371,13 +371,12 @@ final class Session {
     }
 
     private void listen(){
+        Link.Identity identity=null;
         try{
-            Link.Identity identity=Lan.identity();
+            identity=Host.identity();
             if(closed)return;
-            ServerSocket server=new ServerSocket();
+            ServerSocket server=wired?Host.listen(UsbPort.endpoint(),4):Host.listenLan(Lan.PORT,4,Lan.primary());
             listener=server;
-            server.setReuseAddress(true);
-            server.bind(wired?UsbPort.endpoint():new InetSocketAddress(Lan.PORT),4);
             if(closed){server.close();return;}
             if(!wired&&trusted.isEmpty())try{
                 DatagramSocket udp=new DatagramSocket(null);
@@ -385,8 +384,8 @@ final class Session {
                 udp.setReuseAddress(true);
                 udp.bind(new InetSocketAddress(Lan.PORT));
                 Lan.work("discover",()->Lan.respond(app,udp));
-            }catch(SocketException ignored){Lan.close(discovery);}
-            address=wired?"":Lan.ips();
+            }catch(SocketException|SecurityException ignored){Lan.close(discovery);}
+            if(!wired)address=server.getInetAddress().isAnyLocalAddress()?Lan.ips():server.getInetAddress().getHostAddress();
             expiry=SystemClock.elapsedRealtime()+VALID;
             post(()->{change(Phase.OFFER);main.postDelayed(expiryCheck,VALID);});
             if(trusted.isEmpty()&&pin.length()==32&&ui instanceof MainActivity){
@@ -446,7 +445,12 @@ final class Session {
         }catch(Exception ex){
             if(!closed){
                 Log.w("Pereliv","Host",ex);
-                fail(authenticated?DISCONNECTED:wired?"Не удалось запустить USB. Закройте другой сеанс и повторите.":"Не удалось открыть подключение. Проверьте Wi-Fi или точку доступа и попробуйте ещё раз.");
+                if(authenticated)fail(DISCONNECTED);
+                else if(identity==null)fail("Не удалось создать сертификат сеанса. Перезапустите flowly и попробуйте ещё раз.");
+                else if(wired)fail("Не удалось запустить USB. Закройте другой сеанс и повторите.");
+                else if(ex instanceof BindException)fail("Порт "+Lan.PORT+" занят. Закройте другой сеанс или вторую копию flowly и создайте код ещё раз.");
+                else if(ex instanceof SecurityException)fail("Android запретил подключение. Проверьте доступ flowly к локальной сети в настройках приложения.");
+                else fail("Не удалось открыть подключение. Проверьте Wi-Fi или точку доступа и попробуйте ещё раз.");
             }
         }finally{Lan.close(listener);Lan.close(discovery);if(closed)Lan.close(socket);}
     }
@@ -482,8 +486,7 @@ final class Session {
         try{
             List<InetAddress> addresses;
             if(wired){
-                listener=new ServerSocket();listener.setReuseAddress(true);
-                listener.bind(UsbPort.endpoint(),2);
+                listener=Host.listen(UsbPort.endpoint(),2);
                 if(closed){Lan.close(listener);return;}
                 expiry=SystemClock.elapsedRealtime()+VALID;
                 post(()->{change(Phase.OFFER);main.postDelayed(expiryCheck,VALID);});

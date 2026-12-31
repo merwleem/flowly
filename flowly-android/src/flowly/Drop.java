@@ -162,8 +162,8 @@ final class Drop {
         handler.post(()->{if(ui.drop==this&&!stopped&&ui.transferInfo!=null)ui.transferInfo.setText(msg);});
     }
     private void send()throws Exception{
-        Link.Identity identity=Lan.identity();
-        listener=new ServerSocket();listener.setReuseAddress(true);listener.bind(new InetSocketAddress(PORT),2);
+        Link.Identity identity=Host.identity();
+        listener=Host.listen(new InetSocketAddress(PORT),2);
         if(stopped)return;
         try{
             udp=new DatagramSocket(PORT);
